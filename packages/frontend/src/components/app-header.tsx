@@ -1,6 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/auth.context';
 import { useTheme } from '@/hooks/theme.context';
 import { cn } from '@/lib/utils';
 
@@ -14,6 +15,33 @@ function DoctorMark() {
       <path d="M24.7 18.2a8.5 8.5 0 0 1-1.7 3.3" className="stroke-primary-foreground" strokeWidth="2.6" strokeLinecap="round" fill="none" />
       <circle cx="16" cy="17" r="2.2" className="fill-primary-foreground" />
     </svg>
+  );
+}
+
+/** Two-letter initials from the part of an email before the @. */
+function initialsFor(email: string): string {
+  const local = email.split('@')[0] ?? '';
+  const parts = local.split(/[._-]+/).filter(Boolean);
+  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2);
+  return letters.toUpperCase() || '?';
+}
+
+/** The signed-in account, shown as an initials badge plus the email on wider screens. */
+function SignedInUser() {
+  const { session } = useAuth();
+  const email = session?.user?.email;
+  if (!email) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-200 pl-200" title={`Signed in as ${email}`}>
+      <span
+        aria-hidden
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-200 font-semibold text-accent-foreground"
+      >
+        {initialsFor(email)}
+      </span>
+      <span className="sr-only">Signed in as </span>
+      <span className="sr-only max-w-56 truncate text-300 leading-300 text-muted-foreground md:not-sr-only">{email}</span>
+    </div>
   );
 }
 
@@ -75,6 +103,7 @@ export function AppHeader({ current, onHome, onAbout }: AppHeaderProps) {
           >
             {isDark ? <Sun /> : <Moon />}
           </Button>
+          <SignedInUser />
         </div>
       </div>
     </header>

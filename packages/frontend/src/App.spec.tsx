@@ -21,6 +21,12 @@ vi.mock('@/lib/rayfin-client', async (importOriginal) => ({
   getRayfinClient: vi.fn(async () => ({})),
 }));
 
+vi.mock('@/hooks/auth.context', () => ({
+  useAuth: () => ({
+    session: { user: { id: 'u1', email: 'ada.lovelace@contoso.com' }, isAuthenticated: true, isAnonymous: false },
+  }),
+}));
+
 import App from '@/App';
 
 const emptyPage: AssessmentPage = { items: [], hasNextPage: false, endCursor: null };
@@ -58,6 +64,13 @@ function completeAssessment() {
 }
 
 describe('App', () => {
+  it('shows the signed-in account in the header', () => {
+    render(<App />);
+    expect(screen.getByText('ada.lovelace@contoso.com')).toBeInTheDocument();
+    expect(screen.getByText('AL')).toBeInTheDocument();
+  });
+
+
   it('opens on the welcome screen with an empty history', async () => {
     render(<App />);
     expect(screen.getByRole('heading', { level: 1, name: 'Architecture health check for Microsoft Fabric' })).toBeVisible();
