@@ -16,6 +16,16 @@ describe('buildShareSummary', () => {
     expect(text).toContain('Docs: https://learn.microsoft.com/fabric/fundamentals/roles-workspaces');
   });
 
+  it('names the organisation, tenant and workspaces assessed', () => {
+    const text = buildShareSummary(evaluateAssessment(all(4)), new Date('2026-11-15T10:00:00Z'), {
+      scope: { organization: 'Contoso Retail', tenant: 'contoso.onmicrosoft.com', workspaces: '', capacity: 'F64', environment: 'mixed' },
+      assessedBy: 'ada@contoso.com',
+    });
+    expect(text).toContain(
+      'Organisation: Contoso Retail\nTenant: contoso.onmicrosoft.com\nWorkspaces: All workspaces\nCapacity: F64\nEnvironment: Mixed\nAssessed by: ada@contoso.com\nCompleted 2026-11-15',
+    );
+  });
+
   it('omits the priorities section when everything is healthy', () => {
     const text = buildShareSummary(evaluateAssessment(all(4)), new Date('2026-11-15T10:00:00Z'));
     expect(text).toContain('Findings: 0 critical, 0 warnings, 18 healthy controls');

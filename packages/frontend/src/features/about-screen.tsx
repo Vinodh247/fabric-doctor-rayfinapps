@@ -3,11 +3,30 @@ import {
   CRITICAL_OVERRIDES,
   HEALTH_BANDS,
   QUESTIONS,
+  SUPPORTED_FAR_PROFILES,
   evaluateAssessment,
   type AnswerScore,
   type AssessmentAnswers,
 } from '@rayfin-app/shared';
-import { ArrowRight, BookOpen, Calculator, ClipboardCheck, Database, FlaskConical, Lightbulb, ListChecks, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookA,
+  BookOpen,
+  Calculator,
+  ClipboardCheck,
+  Compass,
+  Database,
+  FlaskConical,
+  Lightbulb,
+  ListChecks,
+  Map as MapIcon,
+  ScanSearch,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  Terminal,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { StatusBadge } from '@/components/status';
@@ -17,14 +36,24 @@ import { CATEGORY_ICONS, MATURITY_LABELS, STATUS_TONE } from '@/lib/tones';
 import { cn } from '@/lib/utils';
 
 const SECTIONS = [
+  { id: 'quick-start', label: 'How to use it?' },
   { id: 'what', label: 'What it is' },
-  { id: 'how', label: 'How to use it' },
-  { id: 'answering', label: 'Answering well' },
+  { id: 'run-far', label: 'Step 1: Run FAR' },
+  { id: 'import', label: 'Step 2: Import and review' },
+  { id: 'results', label: 'Step 3: Use the results' },
+  { id: 'interpret', label: 'How to interpret results' },
   { id: 'scoring', label: 'How scoring works' },
   { id: 'examples', label: 'Worked examples' },
-  { id: 'sources', label: 'Where advice comes from' },
+  { id: 'answering', label: 'Answering well' },
+  { id: 'effective', label: 'Effective usage' },
+  { id: 'glossary', label: 'Glossary' },
+  { id: 'guardrails', label: 'Guardrails' },
+  { id: 'limitations', label: 'Limitations and caveats' },
+  { id: 'disclaimer', label: 'Disclaimer' },
   { id: 'data', label: 'Your data' },
 ] as const;
+
+const FAR_REPO = 'https://github.com/microsoft/fabric-architecture-review';
 
 function answerAll(score: AnswerScore, overrides: AssessmentAnswers = {}): AssessmentAnswers {
   return { ...Object.fromEntries(QUESTIONS.map((q) => [q.id, score])), ...overrides };
@@ -75,17 +104,206 @@ function Card({ children, className }: { children: ReactNode; className?: string
   return <div className={cn('rounded-2xl border border-border bg-card p-500 shadow-xs md:p-600', className)}>{children}</div>;
 }
 
-export function AboutScreen({ onStart }: { onStart: () => void }) {
+function Strong({ children }: { children: ReactNode }) {
+  return <strong className="font-semibold">{children}</strong>;
+}
+
+function Code({ children }: { children: ReactNode }) {
+  return <code className="rounded bg-muted px-100 font-monospace text-[0.92em]">{children}</code>;
+}
+
+function CodeBlock({ label, children }: { label: string; children: string }) {
   return (
-    <div className="grid grid-cols-1 gap-800 py-600 lg:grid-cols-[200px_minmax(0,1fr)] lg:py-800">
-      <nav aria-label="On this page" className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
+    <figure className="flex flex-col gap-100">
+      <figcaption className="text-200 leading-200 font-semibold text-muted-foreground">{label}</figcaption>
+      <pre className="overflow-x-auto rounded-xl bg-foreground px-400 py-300 font-monospace text-200 leading-300 text-background">
+        <code>{children}</code>
+      </pre>
+    </figure>
+  );
+}
+
+function Bullets({ children }: { children: ReactNode }) {
+  return <ul className="flex list-disc flex-col gap-200 pl-500 text-300 leading-300">{children}</ul>;
+}
+
+function Steps({ steps }: { steps: { title: string; body: ReactNode }[] }) {
+  return (
+    <ol className="flex flex-col gap-300">
+      {steps.map((step, index) => (
+        <li key={step.title} className="flex gap-300">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary font-numeric text-200 font-bold text-primary-foreground">
+            {index + 1}
+          </span>
+          <span className="flex min-w-0 flex-col gap-100">
+            <span className="text-300 leading-300 font-semibold">{step.title}</span>
+            <span className="text-300 leading-300 text-muted-foreground">{step.body}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The first thing on the page: two short paths a first-time user can follow without reading further. */
+function QuickStart({ onStart, onImport }: { onStart: () => void; onImport: () => void }) {
+  const paths = [
+    {
+      icon: <ScanSearch aria-hidden className="icon-size-400" />,
+      title: 'With tenant evidence',
+      badge: 'Recommended',
+      time: 'about 30 minutes the first time, 10 after',
+      steps: [
+        <>
+          <Strong>Run FAR</Strong> against your tenant, read-only, on your computer.{' '}
+          <a href="#run-far" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+            How
+          </a>
+        </>,
+        <>
+          Choose <Strong>Import FAR review</Strong> on the home page and add <Code>findings.json</Code>, plus{' '}
+          <Code>workspace_inventory.json</Code> if you have it.
+        </>,
+        <>Type the organisation name. Workspaces and capacities come from FAR.</>,
+        <>
+          <Strong>Check the pre-filled answers</Strong> and answer the questions FAR cannot see.
+        </>,
+        <>
+          <Strong>Read the results</Strong>, plan fixes in Roadmap and What-if, and copy the summary.
+        </>,
+      ],
+      action: (
+        <Button size="lg" onClick={onImport}>
+          <ScanSearch />
+          Import FAR review
+        </Button>
+      ),
+    },
+    {
+      icon: <ClipboardCheck aria-hidden className="icon-size-400" />,
+      title: 'Questions only',
+      badge: 'No setup',
+      time: 'about 8 minutes',
+      steps: [
+        <>
+          Choose <Strong>Start assessment</Strong> on the home page.
+        </>,
+        <>Enter what you are assessing: organisation, tenant, workspaces.</>,
+        <>
+          Answer {QUESTIONS.length} questions in six short steps.{' '}
+          <Strong>Describe what is true in production today.</Strong>
+        </>,
+        <>
+          <Strong>Read the results</Strong>, plan fixes in Roadmap and What-if, and copy the summary.
+        </>,
+      ],
+      action: (
+        <Button size="lg" variant="secondary" onClick={onStart}>
+          Start assessment
+          <ArrowRight />
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <section
+      id="quick-start"
+      aria-labelledby="quick-start-heading"
+      className="scroll-mt-20 flex flex-col gap-500 rounded-3xl border-2 border-primary bg-card p-500 shadow-sm md:p-700"
+    >
+      <div className="flex flex-col gap-200">
+        <span className="flex w-fit items-center gap-200 rounded-full bg-primary px-300 py-100 text-200 leading-200 font-bold tracking-wide text-primary-foreground uppercase">
+          <Compass aria-hidden className="icon-size-100" />
+          Start here
+        </span>
+        <h2 id="quick-start-heading" className="font-heading text-hero-900 leading-hero-900 font-bold tracking-tight">
+          How to use it?
+        </h2>
+        <p className="max-w-2xl text-400 leading-400 text-muted-foreground">
+          Pick one of two paths. Both end in the same scored report, findings and 30/60/90-day roadmap. The evidence path is more
+          accurate because answers come from your tenant, not from memory.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-400 lg:grid-cols-2">
+        {paths.map((path) => (
+          <div key={path.title} className="flex flex-col gap-400 rounded-2xl border border-border bg-background/60 p-500">
+            <div className="flex items-start gap-300">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">{path.icon}</span>
+              <div className="flex flex-col">
+                <span className="flex flex-wrap items-center gap-200">
+                  <h3 className="text-600 leading-600 font-bold">{path.title}</h3>
+                  <span className="rounded-full bg-accent px-200 text-200 leading-200 font-semibold text-accent-foreground">{path.badge}</span>
+                </span>
+                <span className="text-300 leading-300 text-muted-foreground">Takes {path.time}</span>
+              </div>
+            </div>
+            <ol className="flex flex-col gap-300">
+              {path.steps.map((step, index) => (
+                <li key={index} className="flex gap-300 text-400 leading-400">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary font-numeric text-300 font-bold text-primary-foreground">
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0">{step}</span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-auto">{path.action}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const GLOSSARY: { term: string; definition: ReactNode }[] = [
+  { term: 'Assessment', definition: 'One completed run of Fabric Doctor for one scope: answers, score, findings and roadmap, saved to your account.' },
+  { term: 'Scope', definition: 'What an assessment covers: organisation, tenant, workspaces, capacity and environment. Shown on every report.' },
+  {
+    term: 'FAR (Fabric Architecture Review)',
+    definition: 'An open-source Microsoft solution accelerator that reads a Fabric tenant read-only and records findings against 75 rules. Fabric Doctor imports its results.',
+  },
+  { term: 'FUAM', definition: 'Fabric Unified Admin Monitoring. An optional monitoring solution FAR can read for usage, failure and capacity history. Not required.' },
+  { term: 'FAR finding', definition: 'One rule checked against one workspace, capacity or the tenant, with a status such as pass, fail, info or not assessed.' },
+  { term: 'Control, signal, coverage', definition: 'FAR rule types. Controls pass or fail. Signals flag something to review but never pass or fail. Coverage says whether evidence was available.' },
+  { term: 'Answered from FAR evidence', definition: 'FAR evidence points to one answer, which is pre-filled. You can still change it; the change is recorded as an override.' },
+  { term: 'Narrowed by FAR evidence', definition: 'FAR rules out some answers, which are locked. You choose among the rest.' },
+  { term: 'Related FAR findings', definition: 'FAR has no direct evidence for the question. Related findings are shown for context and you answer as usual.' },
+  { term: 'Self-reported', definition: 'An answer that rests only on what you chose, without FAR evidence.' },
+  { term: 'Override', definition: 'Choosing an answer the evidence ruled out or did not suggest. Allowed, and marked "Overrode FAR evidence" on the report.' },
+  { term: 'Not assessed / could not be read', definition: 'FAR could not check something, for example on a paused capacity or without permission. Never treated as a pass.' },
+  { term: 'Not declared in FAR', definition: 'A FAR rule needs a requirement you set in FAR first, such as allowed roles. Until then it is skipped.' },
+  { term: 'Declared production', definition: 'Workspaces you list as production in FAR. FAR never guesses from names, and its production checks run only on these.' },
+  { term: 'Health score', definition: 'The overall score out of 100, the sum of six weighted category scores.' },
+  { term: 'Health band', definition: 'Excellent, Healthy, Needs Attention, High Risk or Critical, set by the score and capped by critical findings.' },
+  { term: 'Critical finding', definition: 'A 0 on one of six foundational questions. It caps the rating, however high the score.' },
+  { term: 'Not applicable', definition: 'A question that does not apply to your estate. It is left out of the score.' },
+  { term: 'Capacity', definition: 'The Fabric compute that workspaces run on, for example F64. Trial, Premium Per User and Embedded capacities are not suited to production.' },
+  { term: 'Paused capacity', definition: 'A capacity that is switched off (FAR reports it as "Suspended"). Its workspaces are visible but item contents cannot be read.' },
+  { term: 'RLS and OLS', definition: 'Row-level and object-level security in semantic models: who sees which rows, tables and columns.' },
+  { term: 'OneLake data access roles', definition: 'Roles that restrict which Lakehouse folders and tables a workspace member can read.' },
+  { term: 'Sensitivity label', definition: 'A Microsoft Purview label such as Confidential, applied to Fabric items to classify data.' },
+  { term: 'Endorsement', definition: 'Marking a semantic model or report as Promoted or Certified so people know which to trust.' },
+  { term: 'Deployment pipeline', definition: 'A Fabric feature that promotes content from development to test to production.' },
+  { term: 'Git integration', definition: 'Connecting a workspace to a Git repository so every change has history and review.' },
+  { term: 'What-if', definition: 'A simulator: change answers and see how the score and band would move. Nothing is saved.' },
+  { term: 'Roadmap (30/60/90)', definition: 'Every gap placed in a 30, 60 or 90-day plan by impact and effort.' },
+];
+
+export function AboutScreen({ onStart, onImport }: { onStart: () => void; onImport: () => void }) {
+  return (
+    <div className="grid grid-cols-1 gap-800 py-600 lg:grid-cols-[220px_minmax(0,1fr)] lg:py-800">
+      <nav aria-label="On this page" className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
         <span className="mb-300 block px-300 text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">On this page</span>
         <ul className="flex flex-col gap-100">
-          {SECTIONS.map((section) => (
+          {SECTIONS.map((section, index) => (
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
-                className="block rounded-lg px-300 py-200 text-300 leading-300 text-muted-foreground transition-colors hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className={cn(
+                  'block rounded-lg px-300 py-200 text-300 leading-300 transition-colors hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  index === 0 ? 'bg-accent font-bold text-accent-foreground' : 'text-muted-foreground',
+                )}
               >
                 {section.label}
               </a>
@@ -96,92 +314,209 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
 
       <article className="flex min-w-0 flex-col gap-800">
         <header className="flex flex-col gap-300">
-          <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">About & guide</span>
+          <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Guide</span>
           <h1 className="font-heading text-hero-800 leading-hero-800 font-bold tracking-tight">How Fabric Doctor works</h1>
           <p className="max-w-2xl text-400 leading-400 text-muted-foreground">
-            Everything you need to run a useful assessment, read the results and act on them, with examples.
+            Everything you need to run a useful assessment, read the results and act on them, with examples, a glossary and the
+            limits you should know about.
           </p>
         </header>
+
+        <QuickStart onStart={onStart} onImport={onImport} />
 
         <Section id="what" icon={<Sparkles aria-hidden className="icon-size-300" />} title="What it is">
           <Card className="flex flex-col gap-300 text-300 leading-300">
             <p>
-              Fabric Doctor is an architecture health check for Microsoft Fabric. You answer {QUESTIONS.length} questions about how your
-              Fabric estate is built and run. It scores six disciplines, flags anti-patterns by severity and turns every gap into a
-              specific recommendation backed by Microsoft documentation.
+              Fabric Doctor is an architecture health check for Microsoft Fabric. It scores {QUESTIONS.length} practices across six
+              disciplines, flags anti-patterns by severity and turns every gap into a specific recommendation backed by Microsoft
+              documentation, a 30/60/90-day roadmap and a What-if simulator.
             </p>
             <p>
-              It is a <strong className="font-semibold">guided self-assessment</strong>. It does not connect to or scan your tenant, so it
-              needs no admin permissions. The result is only as accurate as the answers you give.
+              Answers can come from two places. <Strong>Tenant evidence:</Strong> you run the open-source{' '}
+              <a href={FAR_REPO} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+                Fabric Architecture Review (FAR)
+              </a>
+              , which reads your tenant read-only, and import its results. Fabric Doctor pre-fills or narrows the answers FAR can see.{' '}
+              <Strong>Your own answers:</Strong> you answer every question yourself, with no setup.
             </p>
             <p className="text-muted-foreground">
-              Typical users are platform owners, data architects and Centre of Excellence leads preparing a review, a roadmap or a
-              conversation with stakeholders.
+              Typical users are platform owners, data architects, Centre of Excellence leads and consultants preparing a review, a
+              roadmap or a conversation with stakeholders.
             </p>
           </Card>
         </Section>
 
-        <Section id="how" icon={<ListChecks aria-hidden className="icon-size-300" />} title="How to use it">
-          <ol className="grid grid-cols-1 gap-300 md:grid-cols-2">
-            {[
-              ['Start an assessment', 'Choose Start assessment on the home page. It takes about 8 minutes.'],
-              ['Answer six short steps', 'Two quick profile questions first skip anything that does not apply. Each step then covers one category with three questions. Pick the option that best describes your production estate today.'],
-              ['Read your results', 'See the overall score and rating, each category score, and your top priorities. A critical finding can lower the rating even when the score is high.'],
-              ['Work through the findings', 'Filter by severity or category. Every gap explains why it matters, what to do, and links to the official Microsoft Learn pages.'],
-              ['Plan the fixes', 'Roadmap turns every gap into a 30/60/90-day plan and an impact × effort matrix. What-if lets you change answers and watch the score move, and shows the fewest fixes to reach the next band.'],
-              ['Share the summary', 'Copy summary or Copy roadmap puts a plain-text report on your clipboard, ready for email, Teams or a ticket.'],
-              ['Track progress over time', 'Results are saved to your account automatically. Reassess after changes and compare under Past assessments.'],
-            ].map(([title, body], index) => (
-              <li key={title} className="flex gap-300 rounded-2xl border border-border bg-card p-400 shadow-xs">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary font-numeric text-200 font-bold text-primary-foreground">
-                  {index + 1}
-                </span>
-                <span className="flex flex-col gap-100">
-                  <span className="text-300 leading-300 font-semibold">{title}</span>
-                  <span className="text-300 leading-300 text-muted-foreground">{body}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
+        <Section id="run-far" icon={<Terminal aria-hidden className="icon-size-300" />} title="Step 1: Run FAR on your tenant">
+          <Card className="flex flex-col gap-500">
+            <p className="text-300 leading-300">
+              Skip this step if you are answering the questions yourself. FAR's local mode runs on your computer with your own
+              sign-in, reads metadata only and <Strong>creates nothing in your tenant</Strong>. The commands below are for macOS or
+              Linux; FAR's{' '}
+              <a href={`${FAR_REPO}/blob/main/docs/local-review.md`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+                local review guide
+              </a>{' '}
+              has the Windows PowerShell equivalents.
+            </p>
+
+            <div className="flex flex-col gap-200">
+              <h3 className="text-400 leading-400 font-semibold">You need</h3>
+              <Bullets>
+                <li>Python 3.11 or later, Git, and the Azure CLI.</li>
+                <li>
+                  An account in the tenant. <Strong>Fabric Administrator</Strong> gives full coverage, including tenant settings. Without
+                  it, use workspace <Strong>Admin</Strong> on the workspaces to review: Admin is needed for the Git check, and Member or
+                  higher to read semantic model, pipeline and notebook definitions (Viewer is not enough).
+                </li>
+                <li>The IDs of the workspaces to review, and which of them are production.</li>
+              </Bullets>
+            </div>
+
+            <CodeBlock label="1. Install FAR, outside any project folder">{`git clone --branch v2026.12.0 ${FAR_REPO}.git far
+cd far
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env.far`}</CodeBlock>
+
+            <div className="flex flex-col gap-200">
+              <h3 className="text-400 leading-400 font-semibold">2. Set the scope in .env.far</h3>
+              <Bullets>
+                <li>
+                  <Code>TENANT_ID</Code>: the tenant you are reviewing.
+                </li>
+                <li>
+                  <Code>WORKSPACE_IDS</Code>: comma-separated workspace IDs. Start with one or two. Leaving it empty reviews every
+                  workspace you can see.
+                </li>
+                <li>
+                  <Code>OUTPUT_DIR</Code>: a folder per engagement, for example <Code>output/far/contoso</Code>.
+                </li>
+              </Bullets>
+            </div>
+
+            <div className="flex flex-col gap-200">
+              <h3 className="text-400 leading-400 font-semibold">3. Declare production workspaces</h3>
+              <p className="text-300 leading-300">
+                In <Code>config/policy.yaml</Code>, list production workspace IDs under <Code>production_workspace_ids</Code> and the
+                rest under <Code>nonproduction_workspace_ids</Code>.{' '}
+                <Strong>Without this, FAR skips its production checks</Strong> (source control, deployment, labels, endorsement,
+                OneLake roles) and Fabric Doctor can pre-fill much less.
+              </p>
+            </div>
+
+            <CodeBlock label="4. Sign in and run">{`az login --tenant <tenant-id>
+bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`}</CodeBlock>
+
+            <p className="flex items-start gap-200 rounded-xl bg-muted p-400 text-300 leading-300">
+              <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+              <span>
+                The two files to import are in your output folder: <Code>findings.json</Code> and{' '}
+                <Code>raw/workspace_inventory.json</Code>. On a Mac, press Cmd+Shift+G in the file picker to type the folder path.
+                Keep the output folder out of source control: it holds tenant metadata.
+              </span>
+            </p>
+          </Card>
         </Section>
 
-        <Section id="answering" icon={<ClipboardCheck aria-hidden className="icon-size-300" />} title="Answering well">
+        <Section id="import" icon={<ScanSearch aria-hidden className="icon-size-300" />} title="Step 2: Import and review the answers">
+          <Card>
+            <Steps
+              steps={[
+                {
+                  title: 'Import the files',
+                  body: (
+                    <>
+                      On the home page choose <Strong>Import FAR review</Strong>. Add <Code>findings.json</Code> (required) and{' '}
+                      <Code>workspace_inventory.json</Code> (optional, recommended: it shows whether groups are used and which
+                      questions do not apply). Files are read in your browser.
+                    </>
+                  ),
+                },
+                {
+                  title: 'Check the review summary',
+                  body: 'Confirm the review date, the workspaces, which are declared production, and any paused capacities. If production was not declared or a capacity was paused, fix that and rerun FAR for a fuller result.',
+                },
+                {
+                  title: 'Confirm the scope',
+                  body: 'Workspaces, capacities and environment are filled in from FAR. Type the organisation, and the tenant if you want it on the report.',
+                },
+                {
+                  title: 'Review every question',
+                  body: 'Each question shows what FAR found. Pre-filled answers are marked "Answered from FAR evidence"; answers the evidence rules out are locked. Expand the FAR findings to see the rules and workspaces behind each one.',
+                },
+                {
+                  title: 'Override only when you know more',
+                  body: 'If FAR cannot see something that changes the answer, for example Git-based CI/CD instead of deployment pipelines, choose Override FAR evidence. Overrides are allowed and are shown on the report.',
+                },
+                {
+                  title: 'Answer the rest',
+                  body: 'Questions FAR cannot see, such as Delta table maintenance and testing, are answered as usual.',
+                },
+              ]}
+            />
+          </Card>
+        </Section>
+
+        <Section id="results" icon={<MapIcon aria-hidden className="icon-size-300" />} title="Step 3: Use the results">
+          <div className="grid grid-cols-1 gap-300 md:grid-cols-2">
+            {[
+              ['Overview', 'The overall score and band, category scores, your top priorities, and the fewest fixes that reach the next band.'],
+              ['Findings', 'Every gap and healthy control. Filter by severity or category. Each shows why it matters, what to do, Microsoft Learn links and, for imported reviews, the FAR evidence behind it.'],
+              ['Roadmap', 'Gaps placed in a 30/60/90-day plan and an impact × effort matrix. Copy roadmap puts it on your clipboard.'],
+              ['What-if', 'Change answers and watch the score move, to test a plan before committing to it. Nothing is saved.'],
+              ['Copy summary', 'A plain-text report with scope, evidence source, scores and top priorities, ready for email, Teams or a ticket.'],
+              ['Past assessments', 'Every result is saved to your account with its scope. Reassess after changes and compare. Recently assessed scopes are offered as shortcuts.'],
+            ].map(([title, body]) => (
+              <Card key={title} className="flex flex-col gap-100 p-400!">
+                <h3 className="text-300 leading-300 font-semibold">{title}</h3>
+                <p className="text-300 leading-300 text-muted-foreground">{body}</p>
+              </Card>
+            ))}
+          </div>
+        </Section>
+
+        <Section id="interpret" icon={<Target aria-hidden className="icon-size-300" />} title="How to interpret results">
           <Card className="flex flex-col gap-400">
-            <ul className="flex list-disc flex-col gap-200 pl-500 text-300 leading-300">
+            <Bullets>
               <li>
-                <strong className="font-semibold">Describe what is true today,</strong> not what is planned. A policy that exists only on paper
-                is usually "Weak" (1).
+                <Strong>Read the band before the score.</Strong> The band includes the critical-finding cap. A 95 rated "Needs Attention"
+                means one foundational control is missing, which matters more than the 95.
               </li>
               <li>
-                <strong className="font-semibold">Answer for production.</strong> If practice varies between teams, answer for the weakest
-                team that runs production workloads, or run one assessment per team.
+                <Strong>Fix critical findings first.</Strong> They are the only thing that can lift a capped rating, and they are the
+                risks most likely to cause an incident.
               </li>
               <li>
-                <strong className="font-semibold">When torn between two options, choose the lower one.</strong> An honest baseline produces
-                more useful recommendations.
+                <Strong>Check where each answer came from.</Strong> On an imported review, the report states how many answers were
+                answered or narrowed by evidence and how many were overridden. Treat a self-reported or overridden answer as a claim
+                to verify, not a fact.
               </li>
-            </ul>
-            <div className="flex flex-col gap-300 rounded-xl bg-muted p-400">
-              <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Example question</span>
-              <p className="text-400 leading-400 font-semibold">{EXAMPLE_QUESTION.prompt}</p>
-              <ul className="flex flex-col gap-200">
-                {EXAMPLE_QUESTION.options.map((option) => (
-                  <li key={option.score} className="flex items-start gap-300 text-300 leading-300">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-input bg-card font-numeric text-200 font-semibold">
-                      {option.score}
-                    </span>
-                    <span className="flex flex-col">
-                      <span>{option.label}</span>
-                      <span className="text-200 leading-200 text-muted-foreground">{MATURITY_LABELS[option.score]}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="flex items-start gap-200 text-300 leading-300 text-muted-foreground">
-                <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
-                If roles are assigned to individuals but are mostly least-privilege, choose 2, even if you plan to move to groups next
-                quarter.
-              </p>
+              <li>
+                <Strong>"Not assessed" is a gap in evidence, not a pass.</Strong> Resume paused capacities, grant the missing role or
+                declare the requirement in FAR, then rerun.
+              </li>
+              <li>
+                <Strong>Compare like with like.</Strong> Compare assessments with the same scope. A score change after you add or remove
+                workspaces is not progress or regression.
+              </li>
+              <li>
+                <Strong>A healthy control is not a guarantee.</Strong> It means the practice exists at the level described, not that it
+                is applied perfectly everywhere.
+              </li>
+            </Bullets>
+            <div className="grid grid-cols-1 gap-300 md:grid-cols-2">
+              {[
+                ['Answered from FAR evidence', 'FAR evidence decided the answer.'],
+                ['Narrowed by FAR evidence', 'FAR ruled some answers out; you chose among the rest.'],
+                ['Self-reported; related FAR findings', 'FAR has no direct evidence; your answer stands alone.'],
+                ['Overrode FAR evidence', 'You chose against the evidence. Worth a second look.'],
+              ].map(([label, body]) => (
+                <div key={label} className="flex items-start gap-200 rounded-xl bg-muted/60 px-300 py-200 text-300 leading-300">
+                  <ScanSearch aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+                  <span>
+                    <Strong>{label}.</Strong> <span className="text-muted-foreground">{body}</span>
+                  </span>
+                </div>
+              ))}
             </div>
           </Card>
         </Section>
@@ -200,8 +535,8 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
               </ul>
               <p className="text-300 leading-300 text-muted-foreground">
                 0 to 2 creates a finding to fix. 3 or 4 is recorded as a healthy control. A few questions can be marked{' '}
-                <strong className="font-semibold">Not applicable</strong>; they are left out and the category is scored on the questions
-                that apply.
+                <Strong>Not applicable</Strong>; they are left out and the category is scored on the questions that apply. Imported
+                evidence changes which answers are available, never how they are scored.
               </p>
             </Card>
 
@@ -239,16 +574,14 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
             <Card className="flex flex-col gap-300">
               <h3 className="text-400 leading-400 font-semibold">4. Critical findings cap the rating</h3>
               <p className="text-300 leading-300">
-                Six answers are serious enough that a 0 is a <strong className="font-semibold">critical</strong> finding. These are no
-                workspace isolation, bad data reaching users, over-privileged access, unrestricted sensitive data, personal or embedded
-                credentials, and editing production directly.
+                Six answers are serious enough that a 0 is a <Strong>critical</Strong> finding. These are no workspace isolation, bad
+                data reaching users, over-privileged access, unrestricted sensitive data, personal or embedded credentials, and
+                editing production directly.
               </p>
               <ul className="flex flex-col gap-200 text-300 leading-300">
                 {[...CRITICAL_OVERRIDES].reverse().map((rule) => (
                   <li key={rule.cap} className="flex items-center justify-between gap-300">
-                    <span>
-                      {rule.minimumCriticalFindings === 1 ? '1 or 2 critical findings' : `${rule.minimumCriticalFindings} or more`}
-                    </span>
+                    <span>{rule.minimumCriticalFindings === 1 ? '1 or 2 critical findings' : `${rule.minimumCriticalFindings} or more`}</span>
                     <span className="flex items-center gap-200">
                       at most <StatusBadge status={rule.cap} size="sm" />
                     </span>
@@ -263,9 +596,7 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
         </Section>
 
         <Section id="examples" icon={<FlaskConical aria-hidden className="icon-size-300" />} title="Worked examples">
-          <p className="text-300 leading-300 text-muted-foreground">
-            Three example estates, scored by the same engine the app uses.
-          </p>
+          <p className="text-300 leading-300 text-muted-foreground">Three example estates, scored by the same engine the app uses.</p>
           <div className="grid grid-cols-1 gap-400 lg:grid-cols-3">
             {EXAMPLES.map(({ name, story, result }) => (
               <Card key={name} className="flex flex-col gap-300">
@@ -292,6 +623,34 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
             ))}
           </div>
 
+          <Card className="flex flex-col gap-200 text-300 leading-300">
+            <h3 className="text-400 leading-400 font-semibold">An imported review, in practice</h3>
+            <p className="text-muted-foreground">
+              A test review of one production workspace on a Trial capacity and one development workspace on a paused F4 capacity
+              gave:
+            </p>
+            <Bullets>
+              <li>
+                <Strong>Capacity answered 0</Strong>: production on a Trial capacity is a critical gap.
+              </li>
+              <li>
+                <Strong>Data-level security and classification answered 0</Strong>: no semantic model used RLS or OLS, and no
+                production item had a sensitivity label.
+              </li>
+              <li>
+                <Strong>Source control and deployment capped at 1</Strong>: production was not connected to Git or in a deployment
+                pipeline.
+              </li>
+              <li>
+                <Strong>Tenant settings and ownership capped at 2</Strong>: five of six key settings, including Publish to web, were
+                open to everyone, and no models were endorsed.
+              </li>
+              <li>
+                <Strong>The paused workspace was reported as not assessed</Strong>, not as healthy.
+              </li>
+            </Bullets>
+          </Card>
+
           <div className="flex flex-col gap-300">
             <h3 className="text-400 leading-400 font-semibold">What a finding looks like</h3>
             <p className="text-300 leading-300 text-muted-foreground">
@@ -301,49 +660,223 @@ export function AboutScreen({ onStart }: { onStart: () => void }) {
           </div>
         </Section>
 
-        <Section id="sources" icon={<BookOpen aria-hidden className="icon-size-300" />} title="Where advice comes from">
+        <Section id="answering" icon={<ClipboardCheck aria-hidden className="icon-size-300" />} title="Answering well">
+          <Card className="flex flex-col gap-400">
+            <Bullets>
+              <li>
+                <Strong>Describe what is true today,</Strong> not what is planned. A policy that exists only on paper is usually "Weak"
+                (1).
+              </li>
+              <li>
+                <Strong>Answer for production.</Strong> If practice varies between teams, answer for the weakest team that runs
+                production workloads, or run one assessment per team.
+              </li>
+              <li>
+                <Strong>When torn between two options, choose the lower one.</Strong> An honest baseline produces more useful
+                recommendations.
+              </li>
+            </Bullets>
+            <div className="flex flex-col gap-300 rounded-xl bg-muted p-400">
+              <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Example question</span>
+              <p className="text-400 leading-400 font-semibold">{EXAMPLE_QUESTION.prompt}</p>
+              <ul className="flex flex-col gap-200">
+                {EXAMPLE_QUESTION.options.map((option) => (
+                  <li key={option.score} className="flex items-start gap-300 text-300 leading-300">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-input bg-card font-numeric text-200 font-semibold">
+                      {option.score}
+                    </span>
+                    <span className="flex flex-col">
+                      <span>{option.label}</span>
+                      <span className="text-200 leading-200 text-muted-foreground">{MATURITY_LABELS[option.score]}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="flex items-start gap-200 text-300 leading-300 text-muted-foreground">
+                <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+                If roles are assigned to individuals but are mostly least-privilege, choose 2, even if you plan to move to groups next
+                quarter.
+              </p>
+            </div>
+          </Card>
+        </Section>
+
+        <Section id="effective" icon={<ListChecks aria-hidden className="icon-size-300" />} title="Effective usage">
+          <div className="grid grid-cols-1 gap-400 md:grid-cols-2">
+            <Card className="flex flex-col gap-200">
+              <h3 className="text-400 leading-400 font-semibold">Get better evidence</h3>
+              <Bullets>
+                <li>Declare production workspaces in FAR before running it.</li>
+                <li>Resume paused capacities first, or expect "not assessed" for their items.</li>
+                <li>Run FAR as a Fabric Administrator for tenant settings and full inventory.</li>
+                <li>Always import the workspace inventory as well as the findings.</li>
+                <li>Use the same FAR version and settings between reviews so results compare.</li>
+              </Bullets>
+            </Card>
+            <Card className="flex flex-col gap-200">
+              <h3 className="text-400 leading-400 font-semibold">Get more from the results</h3>
+              <Bullets>
+                <li>One assessment per tenant or per meaningful scope, such as a business domain.</li>
+                <li>Work critical findings first, then use What-if to find the cheapest path to the next band.</li>
+                <li>Turn the 30-day column of the Roadmap into tickets straight away.</li>
+                <li>Reassess after each round of changes, with the same scope, and compare in Past assessments.</li>
+                <li>Share the copied summary with owners; it states where answers came from.</li>
+              </Bullets>
+            </Card>
+          </div>
+        </Section>
+
+        <Section id="glossary" icon={<BookA aria-hidden className="icon-size-300" />} title="Glossary">
+          <Card>
+            <dl className="grid grid-cols-1 gap-x-600 gap-y-400 md:grid-cols-2">
+              {GLOSSARY.map(({ term, definition }) => (
+                <div key={term} className="flex flex-col gap-100">
+                  <dt className="text-300 leading-300 font-semibold">{term}</dt>
+                  <dd className="text-300 leading-300 text-muted-foreground">{definition}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        </Section>
+
+        <Section id="guardrails" icon={<ShieldCheck aria-hidden className="icon-size-300" />} title="Guardrails">
+          <Card className="flex flex-col gap-300">
+            <p className="text-300 leading-300 text-muted-foreground">What Fabric Doctor does to keep results honest and data safe:</p>
+            <Bullets>
+              <li>
+                <Strong>Read-only evidence.</Strong> FAR's local mode only reads metadata and creates nothing in your tenant. Fabric
+                Doctor never connects to your tenant itself.
+              </li>
+              <li>
+                <Strong>Files stay in your browser.</Strong> Imported files are read locally. From the inventory only counts are kept;
+                names, emails and IDs of people are discarded. Only the scored assessment and a one-line evidence note per question
+                are saved.
+              </li>
+              <li>
+                <Strong>Missing evidence is never a pass.</Strong> Anything FAR could not read or was not asked to check is shown as not
+                assessed, and a semantic model FAR could not open never counts as secured.
+              </li>
+              <li>
+                <Strong>Evidence cannot be silently ignored.</Strong> Answers the evidence rules out are locked until you override, and
+                every override is shown on the report and in the summary.
+              </li>
+              <li>
+                <Strong>Critical gaps cap the rating,</Strong> so a high score cannot hide a foundational risk.
+              </li>
+              <li>
+                <Strong>Only supported FAR versions are imported</Strong> ({SUPPORTED_FAR_PROFILES.join(', ')}). Other files are refused
+                with a reason rather than misread.
+              </li>
+              <li>
+                <Strong>Private by default.</Strong> Sign-in is required, you only see your own assessments, and no passwords are stored.
+              </li>
+            </Bullets>
+          </Card>
+        </Section>
+
+        <Section id="limitations" icon={<AlertTriangle aria-hidden className="icon-size-300" />} title="Limitations and caveats">
+          <Card className="flex flex-col gap-300">
+            <Bullets>
+              <li>
+                <Strong>FAR does not see everything.</Strong> Delta table maintenance, testing, ingestion design, data layering and how
+                monitoring is done stay self-reported. About half the questions rest on your answers even with evidence.
+              </li>
+              <li>
+                <Strong>Without FUAM</Strong>, FAR has no usage, failure-rate or capacity history, so about 14 of its rules are skipped
+                and the monitoring questions stay self-reported.
+              </li>
+              <li>
+                <Strong>Production must be declared in FAR.</Strong> It is never inferred from workspace names.
+              </li>
+              <li>
+                <Strong>Permissions shape coverage.</Strong> Tenant settings need Fabric Administrator; Git status needs workspace
+                Admin; definitions need Member or higher. Missing roles show as not assessed.
+              </li>
+              <li>
+                <Strong>Paused capacities</Strong> hide item contents: models, pipelines and notebooks there cannot be checked.
+              </li>
+              <li>
+                <Strong>Group membership is not expanded.</Strong> FAR counts groups and users with direct access, not who is in a
+                group.
+              </li>
+              <li>
+                <Strong>Notebook scans are heuristic.</Strong> Pattern matches for credentials or hard-coded values can miss things or
+                flag harmless code.
+              </li>
+              <li>
+                <Strong>A snapshot in time.</Strong> Results reflect the estate when FAR ran, shown as the review date. Rerun after
+                changes.
+              </li>
+              <li>
+                <Strong>The tenant ID is not in FAR's output</Strong>, so the tenant field is typed or taken from your sign-in domain.
+              </li>
+              <li>
+                <Strong>The scoring model is opinionated.</Strong> Weights, thresholds and how FAR findings map to answers are Fabric
+                Doctor's judgement of common practice, not a standard.
+              </li>
+              <li>
+                <Strong>Self-reported answers are only as good as the person answering.</Strong>
+              </li>
+            </Bullets>
+          </Card>
+        </Section>
+
+        <Section id="disclaimer" icon={<BookOpen aria-hidden className="icon-size-300" />} title="Disclaimer and sources">
           <Card className="flex flex-col gap-300 text-300 leading-300">
             <p>
-              Every recommendation links to the official <strong className="font-semibold">Microsoft Learn</strong> pages for that topic, so
-              you can check the guidance against the source and see how to implement it. Links open in a new tab and show Learn in
-              your browser's language.
+              Fabric Doctor is <Strong>not a Microsoft product</Strong> and is not affiliated with or endorsed by Microsoft. FAR is an
+              open-source Microsoft solution accelerator that its authors describe as not an official Microsoft product, with no
+              official support.
+            </p>
+            <p>
+              Results are guidance, not a security audit, compliance certification or guarantee. They are provided as is, without
+              warranty. Validate recommendations against your organisation's standards and the Microsoft documentation before acting,
+              especially for security and tenant settings.
             </p>
             <p className="text-muted-foreground">
-              The questions and recommendations summarise common Fabric architecture practice. They are not an official Microsoft
-              assessment, and Fabric Doctor is not affiliated with Microsoft. Where your situation differs, follow the Microsoft
-              documentation and your organisation's own standards.
+              Every recommendation links to the official <Strong>Microsoft Learn</Strong> pages for that topic so you can check the
+              guidance against the source. Links open in a new tab.
             </p>
           </Card>
         </Section>
 
         <Section id="data" icon={<Database aria-hidden className="icon-size-300" />} title="Your data">
           <Card className="flex flex-col gap-300 text-300 leading-300">
-            <ul className="flex list-disc flex-col gap-200 pl-500">
+            <Bullets>
               <li>
-                Completed assessments are saved in this app's SQL database in Microsoft Fabric: scores, ratings, your answers and the
-                findings, plus your email address and Microsoft Entra user ID.
+                Completed assessments are saved in this app's SQL database in Microsoft Fabric: scores, ratings, answers, findings,
+                the scope you entered and, for imported reviews, the review date and a one-line evidence note per question. Your
+                email address and Microsoft Entra user ID are saved with them.
               </li>
               <li>
-                <strong className="font-semibold">No passwords or credentials are stored.</strong> You sign in with your Microsoft account,
-                and the app never sees your password.
+                <Strong>FAR files are not uploaded or stored.</Strong> Raw findings, workspace IDs and the people listed in the
+                inventory never leave your browser.
               </li>
               <li>
-                Within the app you can only see, open and delete your own assessments. Fabric enforces this on the server.
+                <Strong>No passwords or credentials are stored.</Strong> You sign in with your Microsoft account, and the app never sees
+                your password.
               </li>
+              <li>Within the app you can only see, open and delete your own assessments. Fabric enforces this on the server.</li>
               <li className="text-muted-foreground">
                 People with access to the app's Fabric workspace can query its database directly, so share workspace access only with
-                the app's administrators.
+                the app's administrators. Before importing a client's FAR review, make sure the client agrees to its summary being
+                stored here.
               </li>
-            </ul>
+            </Bullets>
           </Card>
         </Section>
 
         <div className="flex flex-wrap items-center justify-between gap-400 rounded-2xl border border-border bg-accent p-600">
           <p className="text-400 leading-400 font-semibold text-accent-foreground">Ready to check your Fabric estate?</p>
-          <Button size="lg" onClick={onStart}>
-            Start assessment
-            <ArrowRight />
-          </Button>
+          <div className="flex flex-wrap gap-300">
+            <Button size="lg" variant="secondary" onClick={onStart}>
+              Start assessment
+            </Button>
+            <Button size="lg" onClick={onImport}>
+              <ScanSearch />
+              Import FAR review
+            </Button>
+          </div>
         </div>
       </article>
     </div>

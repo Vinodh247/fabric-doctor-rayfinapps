@@ -1,3 +1,4 @@
+import { workspacesLabel } from '@rayfin-app/shared';
 import { ArrowRight, History, Loader2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -108,6 +109,12 @@ function HistoryRow({
     }
   }
 
+  const { scope } = item;
+  const scopeDetail = scope.organization ? [scope.tenant, workspacesLabel(scope)].filter(Boolean).join(' · ') : '';
+  const scopeTitle = [scope.organization, scope.tenant, scope.workspaces || (scope.organization ? 'All workspaces' : ''), scope.capacity]
+    .filter(Boolean)
+    .join(' · ');
+
   const counts = [
     { severity: 'critical' as const, count: item.criticalCount },
     { severity: 'warning' as const, count: item.warningCount },
@@ -118,6 +125,10 @@ function HistoryRow({
     <li className="flex flex-wrap items-center gap-x-400 gap-y-200 border-b border-border px-600 py-400 last:border-b-0">
       <span className="w-12 font-numeric text-hero-700 leading-hero-700 font-bold tabular-nums">{item.overallScore}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-100">
+        <span className="truncate text-400 leading-400 font-semibold" title={scopeTitle}>
+          {item.scope.organization || <span className="font-normal text-muted-foreground">Scope not recorded</span>}
+          {scopeDetail && <span className="font-normal text-muted-foreground"> · {scopeDetail}</span>}
+        </span>
         <span className="flex flex-wrap items-center gap-200">
           <StatusBadge status={item.overallStatus} size="sm" />
           <span className="text-300 leading-300 text-muted-foreground">{formatDate(item.completedAt)}</span>
@@ -157,7 +168,7 @@ function HistoryRow({
           </>
         ) : (
           <>
-            <Button variant="ghost" size="icon" aria-label={`Delete assessment from ${formatDate(item.completedAt)}`} onClick={() => setConfirming(true)}>
+            <Button variant="ghost" size="icon" aria-label={`Delete assessment${scope.organization ? ` of ${scope.organization}` : ''} from ${formatDate(item.completedAt)}`} onClick={() => setConfirming(true)}>
               <Trash2 />
             </Button>
             <Button variant="secondary" onClick={() => onOpen(item.id)}>

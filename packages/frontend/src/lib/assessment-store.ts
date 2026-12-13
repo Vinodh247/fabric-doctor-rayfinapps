@@ -1,9 +1,14 @@
 import {
   ANSWER_SCORES,
+  EMPTY_SCOPE,
   NOT_APPLICABLE,
   QUESTIONS,
   evaluateAssessment,
+  isEvidenceKind,
+  normalizeScope,
+  type AssessmentEvidence,
   toFindingFields,
+  type AssessmentScope,
   type AnswerScore,
   type AssessmentAnswers,
   type AssessmentEvaluation,
@@ -37,6 +42,7 @@ export interface AssessmentSummary {
   criticalCount: number;
   warningCount: number;
   healthyCount: number;
+  scope: AssessmentScope;
 }
 
 export interface AssessmentPage {
@@ -53,6 +59,11 @@ export interface LoadedAssessment {
   rescored: boolean;
   savedScore: number;
   savedStatus: string;
+  scope: AssessmentScope;
+  /** Email of the account that ran the assessment. */
+  assessedBy: string;
+  /** Present when answers were pre-filled from an imported FAR review. */
+  evidence?: AssessmentEvidence;
 }
 
 export class NotSignedInError extends Error {
@@ -86,8 +97,17 @@ export function buildAssessmentRows(
   completedAt: Date,
   owner: { id: string; name: string },
   newId: () => string = () => crypto.randomUUID(),
+  scope: AssessmentScope = EMPTY_SCOPE,
+  evidence?: AssessmentEvidence,
 ): AssessmentRows {
   const assessmentId = newId();
+  const evidenceFor = (questionId: string) => {
+    const note = evidence?.notes[questionId];
+    return note ? { evidenceKind: note.kind, evidenceNote: note.summary } : {};
+  };
+  const clean = normalizeScope(scope);
+  // Empty scope fields are left out so they read back as null, like assessments saved before scope existed.
+  const scopeFields = Object.fromEntries(Object.entries(clean).filter(([, value]) => value !== '')) as Partial<AssessmentScope>;
   return {
     assessment: {
       id: assessmentId,
@@ -98,6 +118,8 @@ export function buildAssessmentRows(
       criticalCount: result.criticalCount,
       warningCount: result.warningCount,
       healthyCount: result.healthyCount,
+      ...scopeFields,
+      ...(evidence ? { source: 'far', farReviewedAt: evidence.farReviewedAt.slice(0, 40) } : {}),
       owner_id: owner.id,
     },
     categories: result.categories.map((category) => ({
@@ -116,6 +138,7 @@ export function buildAssessmentRows(
         questionId: finding.questionId,
         answerScore: finding.answerScore,
         ...toFindingFields(finding),
+        ...evidenceFor(finding.questionId),
         owner_id: owner.id,
       })),
       // Not-applicable answers have no finding, but are stored so the assessment rebuilds exactly.
@@ -129,6 +152,7 @@ export function buildAssessmentRows(
         title: `Not applicable: ${q.control.title}`.slice(0, 200),
         description: q.notApplicable?.label ?? '',
         recommendation: '',
+        ...evidenceFor(q.id),
         owner_id: owner.id,
       })),
     ],
@@ -175,8 +199,14 @@ async function settleLimited<T>(tasks: (() => Promise<T>)[], limit = WRITE_CONCU
 }
 
 /** Saves a completed assessment and returns its id. Removes partial writes if any row fails. */
-export async function saveAssessment(client: DataClient, result: AssessmentEvaluation, completedAt: Date): Promise<string> {
-  const rows = buildAssessmentRows(result, completedAt, currentOwner(client));
+export async function saveAssessment(
+  client: DataClient,
+  result: AssessmentEvaluation,
+  completedAt: Date,
+  scope: AssessmentScope = EMPTY_SCOPE,
+  evidence?: AssessmentEvidence,
+): Promise<string> {
+  const rows = buildAssessmentRows(result, completedAt, currentOwner(client), undefined, scope, evidence);
   await client.data.Assessment.create(rows.assessment);
 
   const childWrites: (() => Promise<WrittenRow>)[] = [
@@ -222,6 +252,13 @@ function toDate(value: Date | string | null | undefined): Date {
   return date;
 }
 
+const SCOPE_FIELDS = ['organization', 'tenant', 'workspaces', 'capacity', 'environment'] as const;
+
+/** Reads scope fields from a saved row; missing fields (older assessments) become empty. */
+function scopeFrom(row: Partial<Record<(typeof SCOPE_FIELDS)[number], string | null>>): AssessmentScope {
+  return normalizeScope(row);
+}
+
 /** One page of the signed-in user's assessments, newest first. */
 export async function listAssessments(client: DataClient, after?: string | null): Promise<AssessmentPage> {
   currentOwner(client);
@@ -233,6 +270,7 @@ export async function listAssessments(client: DataClient, after?: string | null)
     'criticalCount',
     'warningCount',
     'healthyCount',
+    ...SCOPE_FIELDS,
   ])
     .orderBy({ completedAt: 'desc' })
     .first(PAGE_SIZE);
@@ -249,6 +287,7 @@ export async function listAssessments(client: DataClient, after?: string | null)
       criticalCount: row.criticalCount,
       warningCount: row.warningCount,
       healthyCount: row.healthyCount,
+      scope: scopeFrom(row),
     })),
     hasNextPage: page.hasNextPage,
     endCursor: page.endCursor ?? null,
@@ -257,7 +296,7 @@ export async function listAssessments(client: DataClient, after?: string | null)
 
 async function findingRows(client: DataClient, assessmentId: string) {
   // Bounded: one finding per question (18), well under one page.
-  return client.data.Finding.select(['id', 'questionId', 'answerScore'])
+  return client.data.Finding.select(['id', 'questionId', 'answerScore', 'evidenceKind', 'evidenceNote'])
     .where({ assessmentId: { eq: assessmentId } })
     .first(100)
     .execute();
@@ -267,14 +306,19 @@ async function findingRows(client: DataClient, assessmentId: string) {
 export async function loadAssessment(client: DataClient, id: string): Promise<LoadedAssessment> {
   currentOwner(client);
   // Select fields explicitly: the client's findById() returns only the primary key.
-  const [assessment] = await client.data.Assessment.select(['id', 'overallScore', 'overallStatus', 'completedAt'])
+  const [assessment] = await client.data.Assessment.select(['id', 'overallScore', 'overallStatus', 'completedAt', 'userName', 'source', 'farReviewedAt', ...SCOPE_FIELDS])
     .where({ id: { eq: id } })
     .first(1)
     .execute();
   if (!assessment) {
     throw new Error('This assessment no longer exists.');
   }
-  const answers = answersFromFindings(await findingRows(client, id));
+  const rows = await findingRows(client, id);
+  const answers = answersFromFindings(rows);
+  const notes: AssessmentEvidence['notes'] = {};
+  for (const row of rows) {
+    if (isEvidenceKind(row.evidenceKind)) notes[row.questionId] = { kind: row.evidenceKind, summary: row.evidenceNote ?? '' };
+  }
   const result = evaluateAssessment(answers);
   return {
     id,
@@ -283,6 +327,9 @@ export async function loadAssessment(client: DataClient, id: string): Promise<Lo
     rescored: result.overallScore !== assessment.overallScore || result.overallStatus !== assessment.overallStatus,
     savedScore: assessment.overallScore,
     savedStatus: assessment.overallStatus,
+    scope: scopeFrom(assessment),
+    assessedBy: assessment.userName ?? '',
+    ...(assessment.source === 'far' ? { evidence: { farReviewedAt: assessment.farReviewedAt ?? '', notes } } : {}),
   };
 }
 

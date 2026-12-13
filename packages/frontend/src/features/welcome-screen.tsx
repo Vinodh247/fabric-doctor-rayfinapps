@@ -1,5 +1,5 @@
 import { CATEGORIES, HEALTH_BANDS, QUESTIONS } from '@rayfin-app/shared';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Compass, ScanSearch } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { HistoryPanel } from '@/features/history-panel';
@@ -10,11 +10,35 @@ const BAND_RANGES = HEALTH_BANDS.map((band, index) => ({
   range: index === 0 ? `${band.minimum}–100` : `${band.minimum}–${HEALTH_BANDS[index - 1].minimum - 1}`,
 }));
 
-export function WelcomeScreen({ onStart, onOpen }: { onStart: () => void; onOpen: (id: string) => void }) {
+export function WelcomeScreen({
+  onStart,
+  onImport,
+  onGuide,
+  onOpen,
+}: {
+  onStart: () => void;
+  onImport: () => void;
+  onGuide: () => void;
+  onOpen: (id: string) => void;
+}) {
   return (
     <>
     <div className="grid grid-cols-1 gap-800 py-800 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:py-800">
       <section className="flex flex-col gap-600">
+        <button
+          type="button"
+          onClick={onGuide}
+          className="flex w-fit items-center gap-300 rounded-2xl border-2 border-primary bg-card px-400 py-300 text-left shadow-sm transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <Compass aria-hidden className="icon-size-300" />
+          </span>
+          <span className="flex flex-col">
+            <span className="text-500 leading-500 font-bold">How to use it?</span>
+            <span className="text-300 leading-300 text-muted-foreground">New here? Start with the two-minute guide.</span>
+          </span>
+          <ArrowRight aria-hidden className="icon-size-300 text-brand-foreground" />
+        </button>
         <span className="w-fit rounded-full bg-accent px-300 py-100 text-200 leading-200 font-semibold tracking-wide text-accent-foreground uppercase">
           Architecture review · {QUESTIONS.length} questions · about 8 minutes
         </span>
@@ -22,16 +46,23 @@ export function WelcomeScreen({ onStart, onOpen }: { onStart: () => void; onOpen
           Architecture health check for Microsoft Fabric
         </h1>
         <p className="max-w-xl text-400 leading-400 text-muted-foreground">
-          Answer questions about how your Fabric estate is built and run. Fabric Doctor scores six architecture
-          disciplines, flags anti-patterns by severity and gives you a prioritised list of recommendations.
+          Assess how your Fabric estate is built and run, from tenant evidence or your own answers. Fabric Doctor scores six
+          architecture disciplines, flags anti-patterns by severity and gives you a prioritised list of recommendations.
         </p>
         <div className="flex flex-wrap items-center gap-400">
-          <Button size="lg" onClick={onStart}>
+          <Button size="lg" onClick={onImport}>
+            <ScanSearch />
+            Import FAR review
+          </Button>
+          <Button size="lg" variant="secondary" onClick={onStart}>
             Start assessment
             <ArrowRight />
           </Button>
-          <span className="text-300 leading-300 text-muted-foreground">Results are saved privately to your account.</span>
         </div>
+        <p className="-mt-300 max-w-xl text-300 leading-300 text-muted-foreground">
+          Import a Fabric Architecture Review to answer from tenant evidence, or answer every question yourself. Results are saved
+          privately to your account.
+        </p>
 
         <div className="mt-200 flex flex-col gap-200">
           <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Health bands</span>

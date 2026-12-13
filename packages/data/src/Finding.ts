@@ -29,5 +29,11 @@ export class Finding {
 
   @text({ max: 2000 }) recommendation!: string;
 
+  // Evidence from an imported FAR review. Null for questionnaire-only answers.
+  // evidenceKind: verified | bounded | context | overridden.
+  @text({ max: 20, optional: true }) evidenceKind?: string;
+
+  @text({ max: 600, optional: true }) evidenceNote?: string;
+
   @text({ max: 200 }) owner_id!: string;
 }

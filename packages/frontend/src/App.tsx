@@ -1,8 +1,12 @@
 import {
+  EMPTY_SCOPE,
   evaluateAssessment,
+  evidenceNotes,
   type Answer,
   type AssessmentAnswers,
   type AssessmentEvaluation,
+  type AssessmentEvidence,
+  type AssessmentScope,
 } from '@rayfin-app/shared';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -11,24 +15,45 @@ import { AppHeader } from '@/components/app-header';
 import { AboutScreen } from '@/features/about-screen';
 import { Button } from '@/components/ui/button';
 import { AssessmentScreen } from '@/features/assessment-screen';
+import { FarImportScreen, type FarImport } from '@/features/far-import-screen';
 import { ResultsScreen, type SaveState } from '@/features/results-screen';
+import { ScopeScreen } from '@/features/scope-screen';
 import { WelcomeScreen } from '@/features/welcome-screen';
 import { loadAssessment, saveAssessment } from '@/lib/assessment-store';
 import { friendlyDataError } from '@/lib/errors';
 import { getRayfinClient } from '@/lib/rayfin-client';
+import { useAuth } from '@/hooks/auth.context';
 
 type View =
   | { name: 'welcome' }
   | { name: 'about' }
+  | { name: 'import' }
+  /** Scope form. `returnStep` is set when editing scope mid-assessment. */
+  | { name: 'scope'; returnStep?: number }
   | { name: 'assessment'; step: number }
   | { name: 'opening' }
   | { name: 'open-failed'; message: string }
-  | { name: 'results'; result: AssessmentEvaluation; completedAt: Date; save: SaveState; notice?: string };
+  | {
+      name: 'results';
+      result: AssessmentEvaluation;
+      completedAt: Date;
+      assessedBy?: string;
+      evidence?: AssessmentEvidence;
+      save: SaveState;
+      notice?: string;
+    };
 
 function App() {
   const [view, setView] = useState<View>({ name: 'welcome' });
   // Answers for the assessment being filled in. Completed results live in Rayfin Data.
   const [answers, setAnswers] = useState<AssessmentAnswers>({});
+  // What the current assessment covers: organisation, tenant, workspaces and capacity.
+  const [scope, setScope] = useState<AssessmentScope>(EMPTY_SCOPE);
+  // The imported FAR review behind the current answers, if any.
+  const [far, setFar] = useState<FarImport | null>(null);
+  // Evidence notes of an opened assessment, kept if its answers are reviewed and saved again.
+  const [savedEvidence, setSavedEvidence] = useState<AssessmentEvidence | undefined>(undefined);
+  const { session } = useAuth();
   // Guards against a stale async save or load updating a view the user has left.
   const requestId = useRef(0);
 
@@ -40,16 +65,38 @@ function App() {
 
   function start() {
     setAnswers({});
-    goTo({ name: 'assessment', step: 0 });
+    setScope(EMPTY_SCOPE);
+    setFar(null);
+    setSavedEvidence(undefined);
+    goTo({ name: 'scope' });
   }
 
-  async function save(result: AssessmentEvaluation, completedAt: Date) {
+  function startFromFar(imported: FarImport) {
+    const prefilled: AssessmentAnswers = {};
+    for (const evidence of Object.values(imported.mapping.evidence)) {
+      if (evidence.suggested !== undefined) prefilled[evidence.questionId] = evidence.suggested;
+    }
+    setAnswers(prefilled);
+    setScope({ ...EMPTY_SCOPE, ...imported.mapping.scope });
+    setFar(imported);
+    setSavedEvidence(undefined);
+    goTo({ name: 'scope' });
+  }
+
+  function currentEvidence(): AssessmentEvidence | undefined {
+    if (far) {
+      return { farReviewedAt: far.review.capturedAt, notes: evidenceNotes(far.mapping.evidence, answers) };
+    }
+    return savedEvidence;
+  }
+
+  async function save(result: AssessmentEvaluation, completedAt: Date, savedScope: AssessmentScope, evidence?: AssessmentEvidence) {
     const id = requestId.current;
     const update = (save: SaveState) =>
       setView((current) => (id === requestId.current && current.name === 'results' ? { ...current, save } : current));
     update({ status: 'saving' });
     try {
-      await saveAssessment(await getRayfinClient(), result, completedAt);
+      await saveAssessment(await getRayfinClient(), result, completedAt, savedScope, evidence);
       update({ status: 'saved' });
     } catch (error) {
       update({ status: 'error', message: friendlyDataError(error, 'save this assessment') });
@@ -59,8 +106,9 @@ function App() {
   function complete() {
     const result = evaluateAssessment(answers);
     const completedAt = new Date();
-    goTo({ name: 'results', result, completedAt, save: { status: 'saving' } });
-    void save(result, completedAt);
+    const evidence = currentEvidence();
+    goTo({ name: 'results', result, completedAt, assessedBy: session?.user?.email ?? undefined, evidence, save: { status: 'saving' } });
+    void save(result, completedAt, scope, evidence);
   }
 
   async function open(assessmentId: string) {
@@ -70,10 +118,15 @@ function App() {
       const loaded = await loadAssessment(await getRayfinClient(), assessmentId);
       if (id !== requestId.current) return;
       setAnswers(loaded.result.answers);
+      setScope(loaded.scope);
+      setFar(null);
+      setSavedEvidence(loaded.evidence);
       setView({
         name: 'results',
         result: loaded.result,
         completedAt: loaded.completedAt,
+        assessedBy: loaded.assessedBy || undefined,
+        evidence: loaded.evidence,
         save: { status: 'saved' },
         notice: loaded.rescored
           ? `Scored with the current assessment rules. This result was originally saved as ${loaded.savedScore}/100, ${loaded.savedStatus}.`
@@ -93,12 +146,36 @@ function App() {
         onAbout={() => goTo({ name: 'about' })}
       />
       <main className="mx-auto max-w-6xl px-400 md:px-600">
-        {view.name === 'welcome' && <WelcomeScreen onStart={start} onOpen={open} />}
-        {view.name === 'about' && <AboutScreen onStart={start} />}
+        {view.name === 'welcome' && <WelcomeScreen
+            onStart={start}
+            onImport={() => goTo({ name: 'import' })}
+            onGuide={() => goTo({ name: 'about' })}
+            onOpen={open}
+          />}
+        {view.name === 'import' && <FarImportScreen onBack={() => goTo({ name: 'welcome' })} onContinue={startFromFar} />}
+        {view.name === 'about' && <AboutScreen onStart={start} onImport={() => goTo({ name: 'import' })} />}
+        {view.name === 'scope' && (
+          <ScopeScreen
+            initial={scope}
+            submitLabel={view.returnStep === undefined ? 'Start questions' : 'Save and return'}
+            onBack={() =>
+              view.returnStep !== undefined
+                ? goTo({ name: 'assessment', step: view.returnStep })
+                : goTo({ name: far ? 'import' : 'welcome' })
+            }
+            onSubmit={(next) => {
+              setScope(next);
+              goTo({ name: 'assessment', step: view.returnStep ?? 0 });
+            }}
+          />
+        )}
         {view.name === 'assessment' && (
           <AssessmentScreen
             answers={answers}
             step={view.step}
+            scope={scope}
+            onEditScope={() => goTo({ name: 'scope', returnStep: view.step })}
+            evidence={far?.mapping.evidence}
             onAnswer={(questionId: string, answer: Answer | undefined) =>
               setAnswers((prev) => {
                 const next = { ...prev };
@@ -130,9 +207,12 @@ function App() {
           <ResultsScreen
             result={view.result}
             completedAt={view.completedAt}
+            scope={scope}
+            assessedBy={view.assessedBy}
+            evidence={view.evidence}
             save={view.save}
             notice={view.notice}
-            onRetrySave={() => void save(view.result, view.completedAt)}
+            onRetrySave={() => void save(view.result, view.completedAt, scope, view.evidence)}
             onReview={() => goTo({ name: 'assessment', step: 0 })}
             onRestart={start}
           />

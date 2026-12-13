@@ -77,7 +77,7 @@ export function AppHeader({ current, onHome, onAbout }: AppHeaderProps) {
             {(
               [
                 { id: 'assessment', label: 'Assessment', onClick: onHome },
-                { id: 'about', label: 'About & guide', onClick: onAbout },
+                { id: 'about', label: 'How to use', onClick: onAbout },
               ] as const
             ).map((item) => (
               <button

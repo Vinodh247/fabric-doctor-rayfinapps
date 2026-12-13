@@ -1,4 +1,4 @@
-import { CATEGORIES, QUESTIONS, evaluateAssessment, type AnswerScore } from '@rayfin-app/shared';
+import { CATEGORIES, EMPTY_SCOPE, QUESTIONS, evaluateAssessment, type AnswerScore, type AssessmentScope } from '@rayfin-app/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,6 +28,11 @@ vi.mock('@/hooks/auth.context', () => ({
 }));
 
 import App from '@/App';
+import { farFindings, farInventory } from '@/test/far-fixture';
+
+function jsonFile(name: string, value: unknown): File {
+  return new File([JSON.stringify(value)], name, { type: 'application/json' });
+}
 
 const emptyPage: AssessmentPage = { items: [], hasNextPage: false, endCursor: null };
 
@@ -44,6 +49,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const CONTOSO: AssessmentScope = {
+  organization: 'Contoso Retail',
+  tenant: 'contoso.onmicrosoft.com',
+  workspaces: 'Sales-Prod, Finance-Prod',
+  capacity: 'F64 prod-01',
+  environment: 'production',
+};
+
+/** Fills in the scope step with an organisation and moves on to the questions. */
+function enterScope(organization = 'Contoso Retail') {
+  fireEvent.change(screen.getByRole('textbox', { name: /Organisation or client/ }), { target: { value: organization } });
+  fireEvent.click(screen.getByRole('button', { name: /Start questions/ }));
+}
+
 function answerCurrentStep(choose: (questionIndex: number) => number) {
   const groups = screen.getAllByRole('group').filter((g) => g.tagName === 'FIELDSET');
   groups.forEach((group, index) => {
@@ -54,6 +73,7 @@ function answerCurrentStep(choose: (questionIndex: number) => number) {
 /** Answers "Mature" everywhere except the first security question (critical). */
 function completeAssessment() {
   fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+  enterScope();
   for (let step = 0; step < CATEGORIES.length; step++) {
     answerCurrentStep((index) => (CATEGORIES[step].id === 'security' && index === 0 ? 0 : 4));
     if (step < CATEGORIES.length - 1) {
@@ -81,6 +101,7 @@ describe('App', () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
     fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+    enterScope();
     const next = screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[1].name}`) });
     expect(next).toBeDisabled();
     answerCurrentStep(() => 3);
@@ -112,6 +133,7 @@ describe('App', () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
     fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+    enterScope();
 
     const storage = screen.getByRole('radiogroup', { name: /Lakehouses or Warehouses/ });
     fireEvent.click(within(storage).getByRole('radio', { name: 'No' }));
@@ -148,13 +170,18 @@ describe('App', () => {
     expect(screen.getByRole('region', { name: 'Quick wins: 1' })).toBeVisible();
   });
 
-  it('explains the app on the About & guide page with live-scored examples', async () => {
+  it('explains the app on the How to use page with live-scored examples', async () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
-    fireEvent.click(screen.getByRole('button', { name: 'About & guide' }));
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
 
     expect(screen.getByRole('heading', { level: 1, name: 'How Fabric Doctor works' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'About & guide' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'How to use' })).toHaveAttribute('aria-current', 'page');
+    // The quick-start guide comes first and is the most prominent heading after the title.
+    expect(screen.getByRole('heading', { level: 2, name: 'How to use it?' })).toBeVisible();
+    for (const section of ['Glossary', 'Guardrails', 'Limitations and caveats', 'Disclaimer and sources', 'How to interpret results']) {
+      expect(screen.getByRole('heading', { level: 2, name: section })).toBeVisible();
+    }
     const examples = screen.getByRole('region', { name: 'Worked examples' });
     for (const score of ['74', '52', '95']) {
       expect(within(examples).getByText(score)).toBeVisible();
@@ -162,6 +189,7 @@ describe('App', () => {
     expect(within(examples).getByText('Score alone:')).toBeVisible();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Start assessment/ }).at(-1)!);
+    enterScope();
     expect(screen.getByRole('heading', { level: 1, name: CATEGORIES[0].name })).toBeVisible();
   });
 
@@ -185,11 +213,20 @@ describe('App', () => {
     const result = evaluateAssessment(answers);
     const completedAt = new Date('2026-11-01T09:30:00Z');
     store.listAssessments.mockResolvedValue({
-      items: [{ id: 'a1', overallScore: result.overallScore, overallStatus: result.overallStatus, completedAt, criticalCount: 0, warningCount: 0, healthyCount: 18 }],
+      items: [{ id: 'a1', overallScore: result.overallScore, overallStatus: result.overallStatus, completedAt, criticalCount: 0, warningCount: 0, healthyCount: 18, scope: CONTOSO }],
       hasNextPage: false,
       endCursor: null,
     });
-    store.loadAssessment.mockResolvedValue({ id: 'a1', result, completedAt, rescored: false, savedScore: result.overallScore, savedStatus: result.overallStatus });
+    store.loadAssessment.mockResolvedValue({
+      id: 'a1',
+      result,
+      completedAt,
+      rescored: false,
+      savedScore: result.overallScore,
+      savedStatus: result.overallStatus,
+      scope: CONTOSO,
+      assessedBy: 'ada.lovelace@contoso.com',
+    });
 
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: /Open/ }));
@@ -198,16 +235,24 @@ describe('App', () => {
     expect(screen.getByText('Saved to your account')).toBeVisible();
     expect(store.loadAssessment).toHaveBeenCalledWith(expect.anything(), 'a1');
     expect(store.saveAssessment).not.toHaveBeenCalled();
+
+    const banner = screen.getByRole('region', { name: 'Assessment scope' });
+    expect(within(banner).getByText('Contoso Retail')).toBeVisible();
+    expect(within(banner).getByText('contoso.onmicrosoft.com')).toBeVisible();
+    expect(within(banner).getByText('Sales-Prod, Finance-Prod')).toBeVisible();
+    expect(within(banner).getByText('F64 prod-01')).toBeVisible();
+    expect(within(banner).getByText('Production')).toBeVisible();
   });
 
   it('deletes a saved assessment only after confirmation', async () => {
     store.listAssessments.mockResolvedValue({
-      items: [{ id: 'a1', overallScore: 74, overallStatus: 'Healthy', completedAt: new Date('2026-11-01T09:30:00Z'), criticalCount: 0, warningCount: 3, healthyCount: 15 }],
+      items: [{ id: 'a1', overallScore: 74, overallStatus: 'Healthy', completedAt: new Date('2026-11-01T09:30:00Z'), criticalCount: 0, warningCount: 3, healthyCount: 15, scope: EMPTY_SCOPE }],
       hasNextPage: false,
       endCursor: null,
     });
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /Delete assessment from/ }));
+    expect(await screen.findByText('Scope not recorded')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Delete assessment from/ }));
     expect(store.deleteAssessment).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -215,6 +260,140 @@ describe('App', () => {
     });
     expect(store.deleteAssessment).toHaveBeenCalledWith(expect.anything(), 'a1');
     await waitFor(() => expect(screen.queryByRole('button', { name: /Open/ })).toBeNull());
+  });
+
+  it('records what is being assessed before the questions and shows it on the report', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'What are you assessing?' })).toBeVisible();
+
+    // The organisation is required.
+    fireEvent.click(screen.getByRole('button', { name: /Start questions/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the organisation or client');
+    expect(screen.getByRole('heading', { level: 1, name: 'What are you assessing?' })).toBeVisible();
+
+    fireEvent.change(screen.getByRole('textbox', { name: /Organisation or client/ }), { target: { value: '  Contoso   Retail ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Use my sign-in domain \(contoso\.com\)/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Specific workspaces' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Workspace names' }), { target: { value: 'Sales-Prod\n Finance-Prod ,' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Production' }));
+    fireEvent.click(screen.getByRole('button', { name: /Start questions/ }));
+
+    const assessing = screen.getByRole('region', { name: 'Assessing' });
+    expect(within(assessing).getByText('Contoso Retail')).toBeVisible();
+    expect(within(assessing).getByText('Sales-Prod, Finance-Prod · Production')).toBeVisible();
+
+    // Changing scope mid-way returns to the same step with the answers kept.
+    fireEvent.click(within(assessing).getByRole('button', { name: /Change/ }));
+    expect(screen.getByRole('textbox', { name: /Organisation or client/ })).toHaveValue('Contoso Retail');
+    fireEvent.click(screen.getByRole('button', { name: /Save and return/ }));
+    expect(screen.getByRole('heading', { level: 1, name: CATEGORIES[0].name })).toBeVisible();
+
+    for (let step = 0; step < CATEGORIES.length; step++) {
+      answerCurrentStep(() => 4);
+      if (step < CATEGORIES.length - 1) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[step + 1].name}`) }));
+      }
+    }
+    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+
+    const banner = screen.getByRole('region', { name: 'Assessment scope' });
+    expect(within(banner).getByText('Contoso Retail')).toBeVisible();
+    expect(within(banner).getByText('contoso.com')).toBeVisible();
+    expect(within(banner).getByText('ada.lovelace@contoso.com')).toBeVisible();
+    await screen.findByText('Saved to your account');
+    expect(store.saveAssessment.mock.calls[0][3]).toEqual({
+      organization: 'Contoso Retail',
+      tenant: 'contoso.com',
+      workspaces: 'Sales-Prod, Finance-Prod',
+      capacity: '',
+      environment: 'production',
+    });
+  });
+
+  it('imports a FAR review, pre-fills answers from evidence and saves the evidence', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /Import FAR review/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Import a FAR review' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
+
+    // A wrong file explains itself.
+    fireEvent.change(screen.getByLabelText(/^Findings/), { target: { files: [jsonFile('nope.json', { hello: 'world' })] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('This is not a FAR findings file');
+
+    fireEvent.change(screen.getByLabelText(/^Findings/), { target: { files: [jsonFile('findings.json', farFindings())] } });
+    fireEvent.change(screen.getByLabelText(/^Workspace inventory/), { target: { files: [jsonFile('workspace_inventory.json', farInventory())] } });
+    const summary = await screen.findByRole('region', { name: 'FAR review summary' });
+    expect(within(summary).getByText('Sales-Prod')).toBeVisible();
+    expect(within(summary).getByText('Paused')).toBeVisible();
+    expect(within(summary).getByText(/could not read item contents in Sales-Dev/)).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    // Scope comes from FAR; only the organisation is typed.
+    expect(screen.getByRole('textbox', { name: 'Workspace names' })).toHaveValue('Sales-Prod, Sales-Dev');
+    expect(screen.getByRole('textbox', { name: /Capacity/ })).toHaveValue('trial-cap (FT1), dev-cap (F4)');
+    expect(screen.getByRole('radio', { name: 'Mixed' })).toBeChecked();
+    enterScope();
+
+    // Production on a Trial capacity: pre-filled 0, everything else locked until overridden.
+    const capacity = screen.getAllByRole('group').find((g) => within(g).queryByText(/How is Fabric capacity sized/))!;
+    expect(within(capacity).getByText('Answered from FAR evidence')).toBeVisible();
+    expect(within(capacity).getByRole('radio', { name: /Production runs on a trial capacity/ })).toBeChecked();
+    const separate = within(capacity).getByRole('radio', { name: /Production and non-production workloads run on separate/ });
+    expect(separate).toBeDisabled();
+    fireEvent.click(within(capacity).getByRole('button', { name: /Override FAR evidence/ }));
+    expect(separate).toBeEnabled();
+
+    // Answer what FAR could not, using the first answer the evidence allows.
+    const answerOpen = () => {
+      for (const group of screen.getAllByRole('group').filter((g) => g.tagName === 'FIELDSET')) {
+        const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
+        if (!radios.some((r) => r.checked)) fireEvent.click(radios.find((r) => !r.disabled)!);
+      }
+    };
+    answerOpen();
+
+    // Data-loads questions are not applicable: the inventory has no pipelines, notebooks or dataflows.
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[1].name}`) }));
+    const ingestion = screen.getAllByRole('group').find((g) => within(g).queryByText(/How do your pipelines load data/))!;
+    expect(within(ingestion).getByRole('radio', { name: /Not applicable/ })).toBeChecked();
+
+    for (let step = 1; step < CATEGORIES.length; step++) {
+      answerOpen();
+      if (step < CATEGORIES.length - 1) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[step + 1].name}`) }));
+      }
+    }
+    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+
+    const banner = screen.getByRole('region', { name: 'Assessment scope' });
+    expect(within(banner).getByText(/Based on a FAR review from/)).toBeVisible();
+    await screen.findByText('Saved to your account');
+    const saved = store.saveAssessment.mock.calls[0][4];
+    expect(saved.farReviewedAt).toBe('2026-12-13T16:05:58.620829+00:00');
+    expect(saved.notes['platform-capacity']).toEqual({ kind: 'verified', summary: expect.stringMatching(/Trial/) });
+    expect(saved.notes['governance-tenant-settings'].kind).toBe('bounded');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Findings/ }));
+    expect(screen.getAllByText(/Answered from FAR evidence\./).length).toBeGreaterThan(0);
+  });
+
+  it('offers recently assessed scopes as one-click shortcuts', async () => {
+    store.listAssessments.mockResolvedValue({
+      items: [{ id: 'a1', overallScore: 74, overallStatus: 'Healthy', completedAt: new Date('2026-11-01T09:30:00Z'), criticalCount: 0, warningCount: 3, healthyCount: 15, scope: CONTOSO }],
+      hasNextPage: false,
+      endCursor: null,
+    });
+    render(<App />);
+    expect(await screen.findByText(/Contoso Retail/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Contoso Retail/ }));
+    expect(screen.getByRole('textbox', { name: /Organisation or client/ })).toHaveValue('Contoso Retail');
+    expect(screen.getByRole('textbox', { name: 'Workspace names' })).toHaveValue('Sales-Prod, Finance-Prod');
+    expect(screen.getByRole('radio', { name: 'Production' })).toBeChecked();
   });
 
   it('shows an actionable error when history cannot load', async () => {

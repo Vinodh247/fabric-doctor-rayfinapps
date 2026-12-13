@@ -1,5 +1,15 @@
-import { CATEGORIES, getCategory, type AssessmentEvaluation, type CategoryId, type FindingResult, type Reference, type Severity } from '@rayfin-app/shared';
-import { BookOpen, ExternalLink, Lightbulb } from 'lucide-react';
+import {
+  CATEGORIES,
+  getCategory,
+  type AssessmentEvaluation,
+  type AssessmentEvidence,
+  type CategoryId,
+  type EvidenceNote,
+  type FindingResult,
+  type Reference,
+  type Severity,
+} from '@rayfin-app/shared';
+import { BookOpen, ExternalLink, Lightbulb, ScanSearch } from 'lucide-react';
 import { useState } from 'react';
 
 import { SeverityBadge } from '@/components/status';
@@ -8,7 +18,7 @@ import { cn } from '@/lib/utils';
 
 type SeverityFilter = 'all' | Severity;
 
-export function FindingsPanel({ result }: { result: AssessmentEvaluation }) {
+export function FindingsPanel({ result, evidence }: { result: AssessmentEvaluation; evidence?: AssessmentEvidence }) {
   const [severity, setSeverity] = useState<SeverityFilter>(result.criticalCount + result.warningCount > 0 ? 'all' : 'healthy');
   const [category, setCategory] = useState<'all' | CategoryId>('all');
 
@@ -79,7 +89,7 @@ export function FindingsPanel({ result }: { result: AssessmentEvaluation }) {
         <ul className="flex flex-col gap-300">
           {visible.map((finding) => (
             <li key={finding.questionId}>
-              <FindingCard finding={finding} />
+              <FindingCard finding={finding} note={evidence?.notes[finding.questionId]} />
             </li>
           ))}
         </ul>
@@ -94,7 +104,14 @@ const ACCENT_BORDER: Record<Severity, string> = {
   healthy: 'border-l-band-excellent',
 };
 
-export function FindingCard({ finding }: { finding: FindingResult }) {
+const NOTE_LABEL: Record<EvidenceNote['kind'], string> = {
+  verified: 'Answered from FAR evidence',
+  bounded: 'Narrowed by FAR evidence',
+  context: 'Self-reported; related FAR findings',
+  overridden: 'Overrode FAR evidence',
+};
+
+export function FindingCard({ finding, note }: { finding: FindingResult; note?: EvidenceNote }) {
   const categoryName = getCategory(finding.category).name;
   const isIssue = finding.severity !== 'healthy';
   return (
@@ -106,6 +123,19 @@ export function FindingCard({ finding }: { finding: FindingResult }) {
         </div>
         <h3 className="text-400 leading-400 font-semibold">{finding.title}</h3>
         <p className="text-300 leading-300 text-muted-foreground">{finding.detail}</p>
+        {note && (
+          <p
+            className={cn(
+              'flex items-start gap-200 rounded-lg px-300 py-200 text-200 leading-200',
+              note.kind === 'overridden' ? 'bg-band-attention/10' : 'bg-muted/60',
+            )}
+          >
+            <ScanSearch aria-hidden className="mt-100-nudge icon-size-100 shrink-0 text-brand-foreground" />
+            <span>
+              <span className="font-semibold">{NOTE_LABEL[note.kind]}.</span> {note.summary}
+            </span>
+          </p>
+        )}
       </div>
       {isIssue && (
         <div className="grid gap-400 border-t border-border px-500 py-400 md:grid-cols-2">

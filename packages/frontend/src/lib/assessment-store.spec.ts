@@ -116,6 +116,33 @@ describe('buildAssessmentRows', () => {
 });
 
 describe('saveAssessment and loadAssessment', () => {
+  it('saves the scope and reads it back in history and when opened', async () => {
+    const { client, tables } = fakeClient();
+    const scope = {
+      organization: ' Contoso  Retail ',
+      tenant: 'contoso.onmicrosoft.com',
+      workspaces: 'Sales-Prod;Finance-Prod',
+      capacity: '',
+      environment: 'production' as const,
+    };
+    const id = await saveAssessment(client, evaluateAssessment(answersWith()), completedAt, scope);
+
+    // Empty fields are not written, so they read back as null like older rows.
+    expect(tables.Assessment.get(id)).not.toHaveProperty('capacity');
+    const expected = { organization: 'Contoso Retail', tenant: 'contoso.onmicrosoft.com', workspaces: 'Sales-Prod, Finance-Prod', capacity: '', environment: 'production' };
+    expect((await listAssessments(client)).items[0].scope).toEqual(expected);
+    const loaded = await loadAssessment(client, id);
+    expect(loaded.scope).toEqual(expected);
+    expect(loaded.assessedBy).toBe('architect@example.com');
+  });
+
+  it('opens assessments saved before scope was recorded', async () => {
+    const { client } = fakeClient();
+    const id = await saveAssessment(client, evaluateAssessment(answersWith()), completedAt);
+    const loaded = await loadAssessment(client, id);
+    expect(loaded.scope).toEqual({ organization: '', tenant: '', workspaces: '', capacity: '', environment: '' });
+  });
+
   it('round-trips a result exactly', async () => {
     const { client, tables } = fakeClient();
     const result = evaluateAssessment(answersWith());

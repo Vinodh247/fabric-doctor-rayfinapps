@@ -1,7 +1,8 @@
-import { pathToNextBand, type AssessmentEvaluation, type CategoryEvaluation, type Severity } from '@rayfin-app/shared';
+import { pathToNextBand, type AssessmentEvaluation, type AssessmentEvidence, type AssessmentScope, type CategoryEvaluation, type Severity } from '@rayfin-app/shared';
 import { ArrowRight, Check, CircleAlert, ClipboardCopy, CloudCheck, Info, Loader2, PencilLine, RotateCcw, Route } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
+import { ScopeBanner } from '@/components/scope-summary';
 import { ScoreGauge } from '@/components/score-gauge';
 import { StatusBadge } from '@/components/status';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,11 @@ export type SaveState = { status: 'saving' } | { status: 'saved' } | { status: '
 interface ResultsScreenProps {
   result: AssessmentEvaluation;
   completedAt: Date;
+  scope: AssessmentScope;
+  /** Email of the account that ran the assessment. */
+  assessedBy?: string;
+  /** Present when answers came from an imported FAR review. */
+  evidence?: AssessmentEvidence;
   save: SaveState;
   /** Shown above the results, e.g. when a saved result was re-scored by newer rules. */
   notice?: string;
@@ -35,7 +41,7 @@ const HEADLINE: Record<AssessmentEvaluation['overallStatus'], string> = {
   Critical: 'Foundational controls are missing.',
 };
 
-export function ResultsScreen({ result, completedAt, save, notice, onRetrySave, onReview, onRestart }: ResultsScreenProps) {
+export function ResultsScreen({ result, completedAt, scope, assessedBy, evidence, save, notice, onRetrySave, onReview, onRestart }: ResultsScreenProps) {
   const [tab, setTab] = useState<Tab>('overview');
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
@@ -70,9 +76,11 @@ export function ResultsScreen({ result, completedAt, save, notice, onRetrySave, 
             <RotateCcw />
             New assessment
           </Button>
-          <ShareButton result={result} completedAt={completedAt} />
+          <ShareButton result={result} completedAt={completedAt} scope={scope} assessedBy={assessedBy} evidence={evidence} />
         </div>
       </div>
+
+      <ScopeBanner scope={scope} assessedBy={assessedBy} completedAt={completedAt} evidence={evidence} />
 
       {notice && (
         <p className="flex items-start gap-200 rounded-xl border border-border bg-card px-400 py-300 text-300 leading-300">
@@ -116,7 +124,7 @@ export function ResultsScreen({ result, completedAt, save, notice, onRetrySave, 
             onShowWhatIf={() => setTab('whatif')}
           />
         )}
-        {tab === 'findings' && <FindingsPanel result={result} />}
+        {tab === 'findings' && <FindingsPanel result={result} evidence={evidence} />}
         {tab === 'roadmap' && <RoadmapPanel result={result} />}
         {tab === 'whatif' && <WhatIfPanel result={result} />}
       </div>
@@ -348,9 +356,21 @@ function SaveIndicator({ save, onRetry }: { save: SaveState; onRetry: () => void
   );
 }
 
-function ShareButton({ result, completedAt }: { result: AssessmentEvaluation; completedAt: Date }) {
+function ShareButton({
+  result,
+  completedAt,
+  scope,
+  assessedBy,
+  evidence,
+}: {
+  result: AssessmentEvaluation;
+  completedAt: Date;
+  scope: AssessmentScope;
+  assessedBy?: string;
+  evidence?: AssessmentEvidence;
+}) {
   const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle');
-  const summary = buildShareSummary(result, completedAt);
+  const summary = buildShareSummary(result, completedAt, { scope, assessedBy, evidence });
 
   useEffect(() => {
     if (state !== 'copied') return;

@@ -1,4 +1,10 @@
-import type { AssessmentEvaluation } from '@rayfin-app/shared';
+import {
+  environmentLabel,
+  isScopeEmpty,
+  type AssessmentEvaluation,
+  type AssessmentEvidence,
+  type AssessmentScope,
+} from '@rayfin-app/shared';
 
 const SEVERITY_LABEL = { critical: 'Critical', warning: 'Warning', healthy: 'Healthy' } as const;
 
@@ -7,9 +13,35 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 }
 
 /** Plain-text summary of a result, suitable for pasting into chat, email or a ticket. */
-export function buildShareSummary(result: AssessmentEvaluation, completedAt: Date, topCount = 5): string {
+export function buildShareSummary(
+  result: AssessmentEvaluation,
+  completedAt: Date,
+  {
+    scope,
+    assessedBy,
+    evidence,
+    topCount = 5,
+  }: { scope?: AssessmentScope; assessedBy?: string; evidence?: AssessmentEvidence; topCount?: number } = {},
+): string {
   const lines: string[] = [];
   lines.push('Fabric Doctor: architecture health check');
+  if (scope && !isScopeEmpty(scope)) {
+    if (scope.organization) lines.push(`Organisation: ${scope.organization}`);
+    if (scope.tenant) lines.push(`Tenant: ${scope.tenant}`);
+    lines.push(`Workspaces: ${scope.workspaces || 'All workspaces'}`);
+    if (scope.capacity) lines.push(`Capacity: ${scope.capacity}`);
+    if (scope.environment) lines.push(`Environment: ${environmentLabel(scope.environment)}`);
+  }
+  if (assessedBy) lines.push(`Assessed by: ${assessedBy}`);
+  if (evidence) {
+    const notes = Object.values(evidence.notes);
+    const fromEvidence = notes.filter((n) => n.kind === 'verified' || n.kind === 'bounded').length;
+    const overridden = notes.filter((n) => n.kind === 'overridden').length;
+    const reviewed = evidence.farReviewedAt ? ` of ${evidence.farReviewedAt.slice(0, 10)}` : '';
+    lines.push(
+      `Evidence: FAR review${reviewed}; ${fromEvidence} answers from evidence${overridden ? `, ${overridden} overridden` : ''}, the rest self-reported`,
+    );
+  }
   lines.push(`Completed ${completedAt.toISOString().slice(0, 10)}`);
   lines.push('');
 

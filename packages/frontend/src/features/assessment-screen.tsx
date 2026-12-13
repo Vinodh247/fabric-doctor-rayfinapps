@@ -3,13 +3,17 @@ import {
   NOT_APPLICABLE,
   QUESTIONS,
   getUnansweredQuestions,
+  isWithinEvidence,
   type Answer,
   type AssessmentAnswers,
+  type AssessmentScope,
   type Question,
+  type QuestionEvidence,
 } from '@rayfin-app/shared';
-import { ArrowLeft, ArrowRight, Ban, Check, Gauge, Layers } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { ArrowLeft, ArrowRight, Ban, Check, ChevronDown, Gauge, Layers, LockOpen, ScanSearch } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
+import { ScopeCard } from '@/components/scope-summary';
 import { Button } from '@/components/ui/button';
 import { ESTATE_PROFILE, profileAnswer } from '@/lib/estate-profile';
 import { CATEGORY_ICONS, MATURITY_LABELS } from '@/lib/tones';
@@ -18,6 +22,11 @@ import { cn } from '@/lib/utils';
 interface AssessmentScreenProps {
   answers: AssessmentAnswers;
   step: number;
+  /** What is being assessed, shown as a reminder with a way to change it. */
+  scope: AssessmentScope;
+  onEditScope: () => void;
+  /** Per-question evidence from an imported FAR review. */
+  evidence?: Record<string, QuestionEvidence>;
   /** Sets an answer; undefined clears it. */
   onAnswer: (questionId: string, answer: Answer | undefined) => void;
   onStepChange: (step: number) => void;
@@ -34,7 +43,7 @@ function answeredCount(questions: Question[], answers: AssessmentAnswers): numbe
   return questions.filter((q) => answers[q.id] !== undefined).length;
 }
 
-export function AssessmentScreen({ answers, step, onAnswer, onStepChange, onComplete }: AssessmentScreenProps) {
+export function AssessmentScreen({ answers, step, scope, onEditScope, evidence, onAnswer, onStepChange, onComplete }: AssessmentScreenProps) {
   const category = CATEGORIES[step];
   const questions = questionsFor(step);
   const stepComplete = answeredCount(questions, answers) === questions.length;
@@ -60,6 +69,9 @@ export function AssessmentScreen({ answers, step, onAnswer, onStepChange, onComp
     <div className="grid grid-cols-1 gap-600 py-600 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-800 lg:py-800">
       {/* Progress rail */}
       <nav aria-label="Assessment progress" className="lg:sticky lg:top-20 lg:self-start">
+        <div className="mb-400">
+          <ScopeCard scope={scope} onChange={onEditScope} />
+        </div>
         <div className="mb-400 flex items-center justify-between lg:flex-col lg:items-start lg:gap-200 lg:px-300">
           <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">
             Step {step + 1} of {CATEGORIES.length}
@@ -128,10 +140,25 @@ export function AssessmentScreen({ answers, step, onAnswer, onStepChange, onComp
           </div>
         </header>
 
+        {step === 0 && evidence && (
+          <p className="flex items-start gap-200 rounded-xl border border-border bg-card px-400 py-300 text-300 leading-300">
+            <ScanSearch aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+            <span>
+              Answers backed by your FAR review are pre-filled, and answers the evidence rules out are locked. Check each one,
+              and override where you know more than FAR can see.
+            </span>
+          </p>
+        )}
         {step === 0 && <EstateProfile answers={answers} onAnswer={onAnswer} />}
 
         {questions.map((question) => (
-          <QuestionCard key={question.id} question={question} value={answers[question.id]} onAnswer={onAnswer} />
+          <QuestionCard
+            key={question.id}
+            question={question}
+            value={answers[question.id]}
+            evidence={evidence?.[question.id]}
+            onAnswer={onAnswer}
+          />
         ))}
 
         <footer className="flex flex-wrap items-center justify-between gap-300 border-t border-border pt-600">
@@ -170,14 +197,20 @@ export function AssessmentScreen({ answers, step, onAnswer, onStepChange, onComp
 function QuestionCard({
   question,
   value,
+  evidence,
   onAnswer,
 }: {
   question: Question;
   value: Answer | undefined;
+  evidence?: QuestionEvidence;
   onAnswer: (questionId: string, answer: Answer | undefined) => void;
 }) {
   const number = QUESTION_NUMBER.get(question.id);
   const promptId = `${question.id}-prompt`;
+  const [override, setOverride] = useState(false);
+  // An answer already outside the evidence (e.g. chosen earlier with the override) keeps the card unlocked.
+  const unlocked = override || (value !== undefined && !isWithinEvidence(evidence, value));
+  const bounded = evidence !== undefined && (evidence.min > 0 || evidence.max < 4);
   return (
     <fieldset className="rounded-2xl border border-border bg-card p-500 shadow-xs md:p-600" aria-labelledby={promptId}>
       <div className="mb-400 flex flex-col gap-100">
@@ -189,16 +222,20 @@ function QuestionCard({
         </h2>
         {question.helpText && <p className="text-300 leading-300 text-muted-foreground">{question.helpText}</p>}
       </div>
+      {evidence && <EvidencePanel evidence={evidence} value={value} />}
       <div className="flex flex-col gap-200">
         {question.options.map((option) => {
           const selected = value === option.score;
+          const ruledOut = !unlocked && !isWithinEvidence(evidence, option.score);
+          const suggested = evidence?.suggested === option.score;
           return (
             <label
               key={option.score}
               className={cn(
-                'group flex cursor-pointer items-start gap-300 rounded-xl border px-400 py-300 transition-colors',
+                'group flex items-start gap-300 rounded-xl border px-400 py-300 transition-colors',
                 'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
-                selected ? 'border-primary bg-accent' : 'border-border hover:border-input hover:bg-hover',
+                ruledOut ? 'cursor-not-allowed border-dashed border-border opacity-55' : 'cursor-pointer',
+                selected ? 'border-primary bg-accent' : !ruledOut && 'border-border hover:border-input hover:bg-hover',
               )}
             >
               <input
@@ -206,6 +243,7 @@ function QuestionCard({
                 name={question.id}
                 value={option.score}
                 checked={selected}
+                disabled={ruledOut}
                 onChange={() => onAnswer(question.id, option.score)}
                 className="sr-only"
               />
@@ -220,11 +258,21 @@ function QuestionCard({
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-100-nudge">
                 <span className={cn('text-300 leading-300', selected ? 'font-medium text-accent-foreground' : 'text-foreground')}>{option.label}</span>
-                <span className="text-200 leading-200 text-muted-foreground">{MATURITY_LABELS[option.score]}</span>
+                <span className="text-200 leading-200 text-muted-foreground">
+                  {MATURITY_LABELS[option.score]}
+                  {suggested && <span className="font-semibold text-brand-foreground"> · Suggested by FAR</span>}
+                  {ruledOut && <span> · Ruled out by FAR evidence</span>}
+                </span>
               </span>
             </label>
           );
         })}
+        {bounded && !unlocked && (
+          <Button variant="ghost" onClick={() => setOverride(true)} className="w-fit text-[length:var(--text-200)]">
+            <LockOpen />
+            Override FAR evidence
+          </Button>
+        )}
         {question.notApplicable && (
           <label
             className={cn(
@@ -260,6 +308,75 @@ function QuestionCard({
         )}
       </div>
     </fieldset>
+  );
+}
+
+const EVIDENCE_LABEL: Record<QuestionEvidence['kind'], string> = {
+  verified: 'Answered from FAR evidence',
+  bounded: 'Narrowed by FAR evidence',
+  context: 'Related FAR findings',
+};
+
+function EvidencePanel({ evidence, value }: { evidence: QuestionEvidence; value: Answer | undefined }) {
+  const [open, setOpen] = useState(false);
+  const overridden =
+    value !== undefined &&
+    (!isWithinEvidence(evidence, value) || (evidence.kind === 'verified' && evidence.suggested !== undefined && value !== evidence.suggested));
+  const flagged = evidence.sources.filter((s) => s.flagged === true).length;
+  return (
+    <div
+      className={cn(
+        'mb-400 flex flex-col gap-200 rounded-xl border px-400 py-300',
+        evidence.kind === 'context' ? 'border-border bg-muted/50' : 'border-primary/40 bg-accent/50',
+      )}
+    >
+      <span className="flex flex-wrap items-center gap-200 text-200 leading-200 font-semibold tracking-wide text-brand-foreground uppercase">
+        <ScanSearch aria-hidden className="icon-size-100" />
+        {EVIDENCE_LABEL[evidence.kind]}
+        {overridden && <span className="rounded-full bg-band-attention/15 px-200 tracking-normal text-band-attention normal-case">You overrode this</span>}
+      </span>
+      <p className="text-300 leading-300">{evidence.summary}</p>
+      {evidence.gaps.length > 0 && (
+        <ul className="flex flex-col gap-100 text-200 leading-200 text-muted-foreground">
+          {evidence.gaps.map((gap) => (
+            <li key={gap}>{gap}</li>
+          ))}
+        </ul>
+      )}
+      {evidence.sources.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className="flex w-fit items-center gap-100 rounded text-200 leading-200 font-semibold text-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <ChevronDown aria-hidden className={cn('icon-size-100 transition-transform', open && 'rotate-180')} />
+            {evidence.sources.length} FAR {evidence.sources.length === 1 ? 'finding' : 'findings'}
+            {flagged > 0 && `, ${flagged} flagged`}
+          </button>
+          {open && (
+            <ul className="flex flex-col gap-100 text-200 leading-200">
+              {evidence.sources.map((source, index) => (
+                <li key={`${source.ruleId}-${source.workspace ?? ''}-${index}`} className="flex flex-wrap gap-x-200">
+                  <span className="font-numeric font-semibold">{source.ruleId}</span>
+                  <span>{source.title}</span>
+                  {source.workspace && <span className="text-muted-foreground">· {source.workspace}</span>}
+                  <span
+                    className={cn(
+                      'font-semibold',
+                      source.flagged === true ? 'text-band-risk' : source.flagged === false ? 'text-band-healthy' : 'text-muted-foreground',
+                    )}
+                  >
+                    · {source.flagged === true ? 'flagged' : source.flagged === false ? 'clear' : 'not assessed'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
