@@ -179,10 +179,15 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'How to use' })).not.toBeInTheDocument();
     // The quick-start guide comes first and is the most prominent heading after the title.
     expect(screen.getByRole('heading', { level: 2, name: 'How to use it?' })).toBeVisible();
+    // Every other section starts as a closed teaser card with a question.
     for (const section of ['Glossary', 'Guardrails', 'Limitations and caveats', 'Disclaimer and sources', 'How to interpret results']) {
-      expect(screen.getByRole('heading', { level: 2, name: section })).toBeVisible();
+      expect(screen.getByRole('button', { name: new RegExp(`^${section}`), expanded: false })).toBeVisible();
     }
-    const examples = screen.getByRole('region', { name: 'Worked examples' });
+    expect(screen.getByRole('button', { name: /Can a score of 95 still need attention\?/ })).toBeVisible();
+    expect(screen.queryByText('Score alone:')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Worked examples/ }));
+    const examples = screen.getByRole('region', { name: /^Worked examples/ });
     for (const score of ['74', '52', '95']) {
       expect(within(examples).getByText(score)).toBeVisible();
     }
@@ -198,6 +203,7 @@ describe('App', () => {
     await screen.findByText(/No saved assessments yet/);
     fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
 
+    fireEvent.click(screen.getByRole('button', { name: /^FAR explained/ }));
     const primer = screen.getByRole('region', { name: /FAR explained/ });
     expect(within(primer).getByRole('table', { name: 'FAR review dimensions' })).toBeVisible();
     const outputs = within(primer).getByRole('table', { name: 'FAR output files and how Fabric Doctor uses them' });
@@ -213,6 +219,7 @@ describe('App', () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
     fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Step 1: Run FAR/ }));
 
     const comparison = screen.getByRole('table', { name: 'Local mode compared with Fabric mode' });
     expect(within(comparison).getByRole('rowheader', { name: 'What it creates in the tenant' })).toBeVisible();
@@ -239,6 +246,77 @@ describe('App', () => {
     fireEvent.keyDown(fabric, { key: 'ArrowLeft' });
     expect(local).toHaveAttribute('aria-selected', 'true');
     expect(local).toHaveFocus();
+  });
+
+  it('highlights the guide section being read as the page scrolls', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+    const toc = screen.getByRole('navigation', { name: 'On this page' });
+    const ids = within(toc).getAllByRole('link').map((link) => link.getAttribute('href')!.slice(1));
+    let reached = -1;
+    const rects = ids.map((id, index) =>
+      vi.spyOn(document.getElementById(id)!, 'getBoundingClientRect').mockImplementation(
+        () => ({ top: index <= reached ? -50 : 900 + index * 400 }) as DOMRect,
+      ),
+    );
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 10000 });
+    const scrollTo = async (y: number) => {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+      await act(async () => {
+        window.dispatchEvent(new Event('scroll'));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+    };
+
+    // At the top nothing has passed under the header yet, so the first entry is current.
+    await scrollTo(0);
+    expect(within(toc).getByRole('link', { name: 'How to use it?' })).toHaveAttribute('aria-current', 'location');
+
+    // Scroll until "Glossary" has passed under the header.
+    reached = ids.indexOf('glossary');
+    await scrollTo(2000);
+
+    expect(within(toc).getByRole('link', { name: 'Glossary' })).toHaveAttribute('aria-current', 'location');
+    expect(within(toc).getByRole('link', { name: 'How to use it?' })).not.toHaveAttribute('aria-current');
+    rects.forEach((spy) => spy.mockRestore());
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+  });
+
+  it('opens guide cards one at a time, from links, or all at once', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+
+    // A card opens in place and closes again.
+    const glossary = screen.getByRole('button', { name: /^Glossary/ });
+    fireEvent.click(glossary);
+    expect(glossary).toHaveAttribute('aria-expanded', 'true');
+    expect(within(screen.getByRole('region', { name: /^Glossary/ })).getByText('Fabric mode')).toBeVisible();
+    fireEvent.click(glossary);
+    expect(glossary).toHaveAttribute('aria-expanded', 'false');
+
+    // The quick-start box's "New to FAR?" link opens the FAR card it points to.
+    fireEvent.click(screen.getByRole('link', { name: 'New to FAR?' }));
+    expect(screen.getByRole('button', { name: /^FAR explained/ })).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(screen.queryAllByRole('button', { expanded: false })).toHaveLength(0);
+    expect(screen.getAllByRole('button', { expanded: true }).length).toBeGreaterThanOrEqual(15);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(screen.getByRole('button', { name: /^FAR explained/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('credits the builder in the footer and in the guide', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByRole('link', { name: 'vinsdata.in' })).toHaveAttribute('href', 'https://vinsdata.in');
+
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Disclaimer and sources/ }));
+    const disclaimer = screen.getByRole('region', { name: /^Disclaimer and sources/ });
+    expect(within(disclaimer).getByRole('link', { name: 'vinsdata.in' })).toHaveAttribute('target', '_blank');
   });
 
   it('returns from the guide to the home screen with Back', async () => {

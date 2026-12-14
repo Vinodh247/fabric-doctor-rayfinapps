@@ -11,6 +11,7 @@ import {
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { AppFooter } from '@/components/app-footer';
 import { AppHeader } from '@/components/app-header';
 import { AboutScreen } from '@/features/about-screen';
 import { Button } from '@/components/ui/button';
@@ -139,12 +140,12 @@ function App() {
   }
 
   return (
-    <div className="min-h-full bg-background bg-instrument-grid">
+    <div className="flex min-h-full flex-col bg-background bg-instrument-grid">
       <AppHeader
         current={view.name === 'about' ? 'about' : 'assessment'}
         onHome={() => goTo({ name: 'welcome' })}
       />
-      <main className="mx-auto max-w-6xl px-400 md:px-600">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-400 md:px-600">
         {view.name === 'welcome' && <WelcomeScreen
             onStart={start}
             onImport={() => goTo({ name: 'import' })}
@@ -217,6 +218,7 @@ function App() {
           />
         )}
       </main>
+      <AppFooter />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   ArrowRight,
   BookA,
   BookOpen,
+  ChevronDown,
   Calculator,
   ClipboardCheck,
   Cloud,
@@ -30,8 +31,9 @@ import {
   Target,
   Terminal,
 } from 'lucide-react';
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
+import { BUILDER_URL } from '@/components/app-footer';
 import { StatusBadge } from '@/components/status';
 import { Button } from '@/components/ui/button';
 import { FindingCard } from '@/features/findings-panel';
@@ -90,17 +92,141 @@ const BAND_RANGES = HEALTH_BANDS.map((band, index) => ({
   range: index === 0 ? `${band.minimum}–100` : `${band.minimum}–${HEALTH_BANDS[index - 1].minimum - 1}`,
 }));
 
+/** The curiosity question and one-line answer shown on each guide card before it is opened. */
+const SECTION_TEASERS: Record<string, { question: string; teaser: string }> = {
+  what: {
+    question: 'What exactly does Fabric Doctor check?',
+    teaser: `${QUESTIONS.length} practices across six weighted areas, scored 0 to 100, with findings and a 30/60/90-day roadmap.`,
+  },
+  far: {
+    question: 'What is FAR, and why is it better than memory?',
+    teaser: 'A Microsoft accelerator that checks 75 rules against your real tenant, read-only.',
+  },
+  'run-far': {
+    question: 'Local or Fabric mode: which one is for me?',
+    teaser: 'Same files either way. One creates nothing in the tenant; the other keeps history there.',
+  },
+  import: {
+    question: 'What happens when I import a FAR review?',
+    teaser: 'Answers FAR can prove are filled in, answers it rules out are locked, and you answer the rest.',
+  },
+  results: {
+    question: 'I have a score. Now what?',
+    teaser: 'Turn findings into a 30/60/90-day plan, test fixes in What-if and share a summary.',
+  },
+  interpret: {
+    question: 'Can a score of 95 still need attention?',
+    teaser: 'Yes. One critical gap caps the band, and the band matters more than the number.',
+  },
+  scoring: {
+    question: 'How is the score worked out?',
+    teaser: 'Six weighted areas, five health bands and a cap for critical gaps.',
+  },
+  examples: {
+    question: 'What do real results look like?',
+    teaser: 'Three examples scored live: 74, 52 and 95, and why the 95 is not the healthiest.',
+  },
+  answering: {
+    question: 'How do I answer honestly when I am not sure?',
+    teaser: 'Describe what is true in production today, not what is planned.',
+  },
+  effective: {
+    question: 'How do teams get the most out of it?',
+    teaser: 'Better evidence going in, and better use of the results coming out.',
+  },
+  glossary: {
+    question: 'What does that term mean?',
+    teaser: 'Plain-word definitions of every term in the app and in FAR.',
+  },
+  guardrails: {
+    question: 'What will Fabric Doctor never do?',
+    teaser: 'Connect to your tenant, keep FAR files, or treat missing evidence as a pass.',
+  },
+  limitations: {
+    question: 'Where can it be wrong?',
+    teaser: 'What it cannot see, and when your judgement should outrank the score.',
+  },
+  disclaimer: {
+    question: 'Who is behind this, and is it official?',
+    teaser: 'Not a Microsoft product. Every recommendation links to Microsoft Learn.',
+  },
+  data: {
+    question: 'Where does my data go?',
+    teaser: 'Into a database in your own Fabric tenant. FAR files never leave your browser.',
+  },
+};
+
+interface GuideState {
+  isOpen: (id: string) => boolean;
+  toggle: (id: string) => void;
+}
+
+const GuideContext = createContext<GuideState>({ isOpen: () => true, toggle: () => {} });
+
+/** A guide section: a teaser card with a question and a one-line answer that opens in place to the full content. */
 function Section({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
+  const { isOpen, toggle } = useContext(GuideContext);
+  const open = isOpen(id);
+  const teaser = SECTION_TEASERS[id];
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-20 flex flex-col gap-400">
-      <div className="flex items-center gap-300">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">{icon}</span>
-        <h2 id={`${id}-heading`} className="font-heading text-600 leading-600 font-bold tracking-tight">
-          {title}
-        </h2>
-      </div>
-      {children}
+    <section
+      id={id}
+      aria-labelledby={`${id}-heading`}
+      className={cn(
+        'scroll-mt-20 flex flex-col',
+        open ? 'gap-400 md:col-span-2' : 'rounded-2xl border border-border bg-card shadow-xs transition-colors hover:border-primary/60',
+      )}
+    >
+      <h2 id={`${id}-heading`} className="font-heading">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={() => toggle(id)}
+          className={cn(
+            'flex w-full items-start gap-300 rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            !open && 'p-500',
+          )}
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">{icon}</span>
+          <span className="flex min-w-0 flex-1 flex-col gap-100">
+            <span
+              className={cn(
+                open
+                  ? 'text-600 leading-600 font-bold tracking-tight'
+                  : 'text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase',
+              )}
+            >
+              {title}
+            </span>
+            {teaser && !open && (
+              <>
+                <span className="text-500 leading-500 font-bold tracking-tight">{teaser.question}</span>
+                <span className="font-sans text-300 leading-300 font-normal text-muted-foreground">{teaser.teaser}</span>
+              </>
+            )}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn('mt-100 icon-size-300 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}
+          />
+        </button>
+      </h2>
+      {open && (
+        <div id={`${id}-body`} className="flex flex-col gap-400">
+          {children}
+        </div>
+      )}
     </section>
+  );
+}
+
+function GuideGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-300">
+      <h2 className="text-200 leading-200 font-bold tracking-wide text-brand-foreground uppercase">{title}</h2>
+      <div className="grid grid-cols-1 gap-400 md:grid-cols-2">{children}</div>
+    </div>
   );
 }
 
@@ -960,19 +1086,107 @@ const GLOSSARY: { term: string; definition: ReactNode }[] = [
   { term: 'Roadmap (30/60/90)', definition: 'Every gap placed in a 30, 60 or 90-day plan by impact and effort.' },
 ];
 
+/** Distance from the top of the window, below the sticky header, at which a section counts as the one being read. */
+const ACTIVE_SECTION_OFFSET = 120;
+
+/**
+ * Tracks which guide section is being read as the page scrolls: the last section whose top has passed just below the
+ * sticky header, or the final section once the page is scrolled to the bottom.
+ */
+function useActiveSection(ids: readonly string[]): string {
+  const [active, setActive] = useState(ids[0]);
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      let current = ids[0];
+      if (atBottom && window.scrollY > 0) {
+        current = ids[ids.length - 1];
+      } else {
+        for (const id of ids) {
+          const element = document.getElementById(id);
+          if (element && element.getBoundingClientRect().top <= ACTIVE_SECTION_OFFSET) current = id;
+        }
+      }
+      setActive(current);
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [ids]);
+
+  return active;
+}
+
+const SECTION_IDS: readonly string[] = SECTIONS.map((section) => section.id);
+const CARD_IDS = SECTION_IDS.filter((id) => id !== 'quick-start');
+
 export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void; onImport: () => void; onBack: () => void }) {
+  const active = useActiveSection(SECTION_IDS);
+  const activeLink = useRef<HTMLAnchorElement>(null);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => {
+    const hash = window.location.hash.slice(1);
+    return new Set(CARD_IDS.includes(hash) ? [hash] : []);
+  });
+  const toggle = useCallback((id: string) => {
+    setOpened((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const guide = useMemo<GuideState>(() => ({ isOpen: (id) => opened.has(id), toggle }), [opened, toggle]);
+  const cardIds = CARD_IDS;
+  const allOpen = cardIds.every((id) => opened.has(id));
+
+  // A link to a section, from the contents list or the quick-start box, opens that card before the page jumps to it.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+      const id = link?.getAttribute('href')?.slice(1);
+      if (id && CARD_IDS.includes(id)) setOpened((current) => (current.has(id) ? current : new Set(current).add(id)));
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, []);
+
+  // Only the contents list scrolls here, never the page, so this cannot fight the reader's own scrolling.
+  useEffect(() => {
+    const link = activeLink.current;
+    const list = link?.closest('nav');
+    if (!link || !list) return;
+    const top = link.offsetTop - list.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + link.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + link.offsetHeight - list.clientHeight;
+  }, [active]);
+
   return (
+    <GuideContext.Provider value={guide}>
     <div className="grid grid-cols-1 gap-800 py-600 lg:grid-cols-[220px_minmax(0,1fr)] lg:py-800">
+
       <nav aria-label="On this page" className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
         <span className="mb-300 block px-300 text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">On this page</span>
         <ul className="flex flex-col gap-100">
-          {SECTIONS.map((section, index) => (
+          {SECTIONS.map((section) => (
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
+                ref={section.id === active ? activeLink : undefined}
+                aria-current={section.id === active ? 'location' : undefined}
                 className={cn(
                   'block rounded-lg px-300 py-200 text-300 leading-300 transition-colors hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                  index === 0 ? 'bg-accent font-bold text-accent-foreground' : 'text-muted-foreground',
+                  section.id === active ? 'bg-accent font-bold text-accent-foreground' : 'text-muted-foreground',
                 )}
               >
                 {section.label}
@@ -988,8 +1202,7 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
             <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Guide</span>
             <h1 className="font-heading text-hero-800 leading-hero-800 font-bold tracking-tight">How Fabric Doctor works</h1>
             <p className="max-w-2xl text-400 leading-400 text-muted-foreground">
-              Everything you need to run a useful assessment, read the results and act on them, with examples, a glossary and the
-              limits you should know about.
+              Start with the box below. Everything else is a question away: open only what you need.
             </p>
           </div>
           <Button variant="secondary" onClick={onBack} className="self-start">
@@ -1000,6 +1213,17 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
 
         <QuickStart onStart={onStart} onImport={onImport} />
 
+        <div className="flex flex-wrap items-end justify-between gap-300">
+          <div className="flex flex-col gap-100">
+            <h2 className="font-heading text-600 leading-600 font-bold tracking-tight">What do you want to know?</h2>
+            <p className="text-300 leading-300 text-muted-foreground">Open any card for the full answer.</p>
+          </div>
+          <Button variant="secondary" onClick={() => setOpened(allOpen ? new Set() : new Set(cardIds))}>
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </Button>
+        </div>
+
+        <GuideGroup title="Get started">
         <Section id="what" icon={<Sparkles aria-hidden className="icon-size-300" />} title="What it is">
           <Card className="flex flex-col gap-300 text-300 leading-300">
             <p>
@@ -1095,6 +1319,9 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
           </div>
         </Section>
 
+        </GuideGroup>
+
+        <GuideGroup title="Read your results">
         <Section id="interpret" icon={<Target aria-hidden className="icon-size-300" />} title="How to interpret results">
           <Card className="flex flex-col gap-400">
             <Bullets>
@@ -1347,6 +1574,9 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
           </div>
         </Section>
 
+        </GuideGroup>
+
+        <GuideGroup title="Reference">
         <Section id="glossary" icon={<BookA aria-hidden className="icon-size-300" />} title="Glossary">
           <Card>
             <dl className="grid grid-cols-1 gap-x-600 gap-y-400 md:grid-cols-2">
@@ -1460,6 +1690,13 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
               Every recommendation links to the official <Strong>Microsoft Learn</Strong> pages for that topic so you can check the
               guidance against the source. Links open in a new tab.
             </p>
+            <p>
+              Fabric Doctor is built by{' '}
+              <a href={BUILDER_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+                vinsdata.in
+              </a>
+              .
+            </p>
           </Card>
         </Section>
 
@@ -1498,6 +1735,8 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
           </Card>
         </Section>
 
+        </GuideGroup>
+
         <div className="flex flex-wrap items-center justify-between gap-400 rounded-2xl border border-border bg-accent p-600">
           <p className="text-400 leading-400 font-semibold text-accent-foreground">Ready to check your Fabric estate?</p>
           <div className="flex flex-wrap gap-300">
@@ -1512,5 +1751,6 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
         </div>
       </article>
     </div>
+    </GuideContext.Provider>
   );
 }
