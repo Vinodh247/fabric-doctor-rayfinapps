@@ -176,7 +176,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
 
     expect(screen.getByRole('heading', { level: 1, name: 'How Fabric Doctor works' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'How to use' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('button', { name: 'How to use' })).not.toBeInTheDocument();
     // The quick-start guide comes first and is the most prominent heading after the title.
     expect(screen.getByRole('heading', { level: 2, name: 'How to use it?' })).toBeVisible();
     for (const section of ['Glossary', 'Guardrails', 'Limitations and caveats', 'Disclaimer and sources', 'How to interpret results']) {

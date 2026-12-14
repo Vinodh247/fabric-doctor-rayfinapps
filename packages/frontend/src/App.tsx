@@ -143,7 +143,6 @@ function App() {
       <AppHeader
         current={view.name === 'about' ? 'about' : 'assessment'}
         onHome={() => goTo({ name: 'welcome' })}
-        onAbout={() => goTo({ name: 'about' })}
       />
       <main className="mx-auto max-w-6xl px-400 md:px-600">
         {view.name === 'welcome' && <WelcomeScreen

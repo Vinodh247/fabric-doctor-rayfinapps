@@ -50,10 +50,9 @@ export type HeaderSection = 'assessment' | 'about';
 interface AppHeaderProps {
   current: HeaderSection;
   onHome: () => void;
-  onAbout: () => void;
 }
 
-export function AppHeader({ current, onHome, onAbout }: AppHeaderProps) {
+export function AppHeader({ current, onHome }: AppHeaderProps) {
   const { isDark, toggleTheme } = useTheme();
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-card/85 backdrop-blur">
@@ -77,7 +76,6 @@ export function AppHeader({ current, onHome, onAbout }: AppHeaderProps) {
             {(
               [
                 { id: 'assessment', label: 'Assessment', onClick: onHome },
-                { id: 'about', label: 'How to use', onClick: onAbout },
               ] as const
             ).map((item) => (
               <button
