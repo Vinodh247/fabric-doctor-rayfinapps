@@ -152,7 +152,7 @@ function App() {
             onOpen={open}
           />}
         {view.name === 'import' && <FarImportScreen onBack={() => goTo({ name: 'welcome' })} onContinue={startFromFar} />}
-        {view.name === 'about' && <AboutScreen onStart={start} onImport={() => goTo({ name: 'import' })} />}
+        {view.name === 'about' && <AboutScreen onStart={start} onImport={() => goTo({ name: 'import' })} onBack={() => goTo({ name: 'welcome' })} />}
         {view.name === 'scope' && (
           <ScopeScreen
             initial={scope}

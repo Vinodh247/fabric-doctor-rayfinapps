@@ -193,6 +193,16 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: CATEGORIES[0].name })).toBeVisible();
   });
 
+  it('returns from the guide to the home screen with Back', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(screen.queryByRole('heading', { level: 1, name: 'How Fabric Doctor works' })).toBeNull();
+    expect(screen.getByRole('button', { name: /How to use it\?/ })).toBeVisible();
+  });
+
   it('keeps the result on screen when saving fails and lets the user retry', async () => {
     store.saveAssessment.mockRejectedValueOnce(new Error('network down'));
     render(<App />);

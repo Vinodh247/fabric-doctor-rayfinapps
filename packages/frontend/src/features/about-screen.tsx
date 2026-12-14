@@ -10,6 +10,7 @@ import {
 } from '@rayfin-app/shared';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   BookA,
   BookOpen,
@@ -50,7 +51,7 @@ const SECTIONS = [
   { id: 'guardrails', label: 'Guardrails' },
   { id: 'limitations', label: 'Limitations and caveats' },
   { id: 'disclaimer', label: 'Disclaimer' },
-  { id: 'data', label: 'Your data' },
+  { id: 'data', label: 'Your data and where it lives' },
 ] as const;
 
 const FAR_REPO = 'https://github.com/microsoft/fabric-architecture-review';
@@ -290,7 +291,7 @@ const GLOSSARY: { term: string; definition: ReactNode }[] = [
   { term: 'Roadmap (30/60/90)', definition: 'Every gap placed in a 30, 60 or 90-day plan by impact and effort.' },
 ];
 
-export function AboutScreen({ onStart, onImport }: { onStart: () => void; onImport: () => void }) {
+export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void; onImport: () => void; onBack: () => void }) {
   return (
     <div className="grid grid-cols-1 gap-800 py-600 lg:grid-cols-[220px_minmax(0,1fr)] lg:py-800">
       <nav aria-label="On this page" className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
@@ -313,13 +314,19 @@ export function AboutScreen({ onStart, onImport }: { onStart: () => void; onImpo
       </nav>
 
       <article className="flex min-w-0 flex-col gap-800">
-        <header className="flex flex-col gap-300">
-          <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Guide</span>
-          <h1 className="font-heading text-hero-800 leading-hero-800 font-bold tracking-tight">How Fabric Doctor works</h1>
-          <p className="max-w-2xl text-400 leading-400 text-muted-foreground">
-            Everything you need to run a useful assessment, read the results and act on them, with examples, a glossary and the
-            limits you should know about.
-          </p>
+        <header className="flex flex-col-reverse gap-400 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-300">
+            <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Guide</span>
+            <h1 className="font-heading text-hero-800 leading-hero-800 font-bold tracking-tight">How Fabric Doctor works</h1>
+            <p className="max-w-2xl text-400 leading-400 text-muted-foreground">
+              Everything you need to run a useful assessment, read the results and act on them, with examples, a glossary and the
+              limits you should know about.
+            </p>
+          </div>
+          <Button variant="secondary" onClick={onBack} className="self-start">
+            <ArrowLeft />
+            Back
+          </Button>
         </header>
 
         <QuickStart onStart={onStart} onImport={onImport} />
@@ -338,6 +345,10 @@ export function AboutScreen({ onStart, onImport }: { onStart: () => void; onImpo
               </a>
               , which reads your tenant read-only, and import its results. Fabric Doctor pre-fills or narrows the answers FAR can see.{' '}
               <Strong>Your own answers:</Strong> you answer every question yourself, with no setup.
+            </p>
+            <p>
+              Fabric Doctor does not scan your tenant itself. It reads the output of a FAR review that you run, and otherwise relies
+              on your answers.
             </p>
             <p className="text-muted-foreground">
               Typical users are platform owners, data architects, Centre of Excellence leads and consultants preparing a review, a
@@ -840,9 +851,17 @@ bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`}</CodeBlock>
           </Card>
         </Section>
 
-        <Section id="data" icon={<Database aria-hidden className="icon-size-300" />} title="Your data">
+        <Section id="data" icon={<Database aria-hidden className="icon-size-300" />} title="Your data and where it lives">
           <Card className="flex flex-col gap-300 text-300 leading-300">
             <Bullets>
+              <li>
+                <Strong>Fabric Doctor is a Fabric App built on Rayfin.</Strong> It runs in your Microsoft Fabric tenant: the site is
+                hosted by Fabric, and its backend and database are a Fabric item in the workspace the app is deployed to.
+              </li>
+              <li>
+                <Strong>FAR is a separate Microsoft tool, not part of this app.</Strong> You run it on your own computer with your own
+                permissions, then import its output files here.
+              </li>
               <li>
                 Completed assessments are saved in this app's SQL database in Microsoft Fabric: scores, ratings, answers, findings,
                 the scope you entered and, for imported reviews, the review date and a one-line evidence note per question. Your
