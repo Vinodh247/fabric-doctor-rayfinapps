@@ -26,6 +26,75 @@ Self-reported answers can be optimistic or out of date. Importing a FAR review b
 
 The in-app guide (**How to use it?** on the home screen) covers the same steps, plus how to interpret results, a glossary, guardrails and limitations.
 
+### FAR explained
+
+The [Fabric Architecture Review (FAR)](https://github.com/microsoft/fabric-architecture-review) is an open-source solution accelerator published by Microsoft. It inspects how a Fabric estate is built and configured, checks it against **75 rules**, and explains each finding with a next action.
+
+- **It reads metadata only:** workspaces, items, roles, settings and structure. It does not read business data, notebook code, DAX or M expressions, parameter values or secrets.
+- **It is not an official Microsoft product** and comes with no support. Check its results before acting on them.
+- **Fabric Doctor does not run FAR for you.** You run it (step 1), then import its output (step 2).
+
+**What it checks**
+
+| Dimension | Examples |
+| --- | --- |
+| Architecture | Workspace boundaries, capacity hosting, storage modes, pipeline and notebook contracts, dependencies |
+| Governance | Administrator continuity, naming, documentation, endorsement, sensitivity labels |
+| Operations | Source control, deployment pipelines, capacity state and SKU fit |
+| Reliability | Production concentration, pipeline failure paths, dependencies on non-production, recovery readiness |
+| Security | Sharing, direct access, tenant settings, network controls, OneLake roles, semantic-model RLS and OLS |
+
+Rules come in three kinds: **controls** pass or fail and make up FAR's score, **signals** point to something worth a look, and **coverage** rules say whether evidence was available. See FAR's [rule catalogue](https://github.com/microsoft/fabric-architecture-review/blob/main/docs/checklist-reference.md).
+
+**How a review runs**
+
+1. **Configure:** choose the workspaces in scope and declare which are production. FAR never guesses this from names.
+2. **Collect:** FAR reads metadata from the Fabric and Power BI APIs and saves it in the `raw/` folder.
+3. **Analyze:** each rule is checked per workspace, per capacity or once for the tenant. The result is `findings.json`, the file Fabric Doctor imports.
+4. **Report (optional for Fabric Doctor):** FAR renders its own `report.md`. In Fabric mode it also builds a Power BI report.
+
+**What a run produces**
+
+Everything goes into one output folder: `OUTPUT_DIR` in local mode, or `Files/far/<run-id>/` in the FAR Lakehouse in Fabric mode.
+
+| File | What it holds | In Fabric Doctor |
+| --- | --- | --- |
+| `findings.json` | Every rule result, one row per rule and workspace, capacity or tenant | **Import (required)** |
+| `raw/workspace_inventory.json` | The workspaces, their items and who has access | **Import (recommended)** |
+| `report.md` | FAR's own readable report | Read alongside, or share with the review team |
+| `raw/` (other files) | The collected metadata behind each finding | Not needed |
+| `review_config.json`, `run_manifest.json` | The settings and FAR version used for the run | Not needed |
+
+**What each result means**
+
+| Status | Meaning |
+| --- | --- |
+| `pass` | The control was checked and met. |
+| `fail` | The control was checked and not met. The finding names the workspace and a recommendation. |
+| `info` | A signal: something worth a look. It never passes, fails or changes the score. |
+| `not_applicable` | The rule does not apply, for example a production-only rule on a development workspace. |
+| `unknown` | A requirement was not declared, so FAR could not judge it. Declare it and rerun. |
+| `missing_evidence` | FAR could not read what it needed, for example without permission or on a paused capacity. |
+
+`unknown` and `missing_evidence` are never passes. A review full of them usually means production was not declared or the account lacked a role. Fix that and rerun before drawing conclusions.
+
+**Reading FAR's own report**
+
+You do not need FAR's report to use Fabric Doctor, but it is worth a look. FAR suggests this order: the architectural score and number of assessed controls; `fail` results; `unknown` and `missing_evidence` gaps; signals; then rerun the same scope after making changes and compare.
+
+> **FAR's score and Fabric Doctor's score measure different things.** FAR's architectural score is the share of assessed controls that pass, for example 5 of 13 is 38.5%. Fabric Doctor's health score is a weighted 0 to 100 across 18 practices, some answered from FAR and some by you. Expect them to differ, and quote each by its own name.
+
+**Before your first run**
+
+1. **Get permission** from whoever owns the tenant. FAR reads its configuration.
+2. **Choose local or Fabric mode** (compared below). If unsure, start with local mode.
+3. **Check your roles:** Fabric Administrator for full coverage, otherwise workspace Admin or Member on the workspaces to review.
+4. **Pick one or two workspaces** for the first run and copy their IDs. A workspace ID is the GUID after `/groups/` in its address in the Fabric portal.
+5. **Decide which are production.** You declare this in FAR's configuration.
+6. **Resume paused capacities** you want fully assessed. FAR cannot read items on a paused capacity.
+
+The whole journey: **Prepare → Run FAR → Find the output folder → Import into Fabric Doctor → Check pre-filled answers → Read the report.**
+
 ### 1. Run FAR on the tenant
 
 FAR can run in two ways. Both read metadata only and produce the same files, so the import is identical.
@@ -119,6 +188,12 @@ az login --tenant <tenant-id>
 .\scripts\powershell\02_analyze.ps1
 ```
 
+Optionally, render FAR's own readable report (same command on every operating system; replace `output/far/contoso` with your `OUTPUT_DIR`):
+
+```bash
+python -m reports.render_report --findings output/far/contoso/findings.json --out output/far/contoso/report.md --raw-dir output/far/contoso/raw
+```
+
 See FAR's [local review guide](https://github.com/microsoft/fabric-architecture-review/blob/main/docs/local-review.md) for more detail.
 
 #### Option B: Fabric mode
@@ -127,7 +202,7 @@ FAR is installed as items in a workspace inside the reviewed tenant and runs the
 
 1. Download `fabric/setup.ipynb` from the FAR release and choose **Import > Notebook** in the workspace. Set `RELEASE_TAG` to `v2026.12.0` and `DEPLOY_ONTOLOGY` to `"false"` for a first run, then **Run all**. Setup creates the items; it does not run a review.
 2. **Declare production workspaces** in the `FAR_Thresholds` Variable Library: `scope__production_workspace_ids` and `scope__nonproduction_workspace_ids`.
-3. Open **Fabric Arch Review Pipeline**, select **Run**, and set `WORKSPACE_IDS` to one or two workspace IDs. Blank reviews every workspace the identity can see. Wait for Collect, Analyze, Report and Gold to finish.
+3. Open **Fabric Arch Review Pipeline**, select **Run**, and set `WORKSPACE_IDS` to one or two workspace IDs. Blank reviews every workspace the identity can see. Wait for Collect, Analyze, Report and Gold to finish. FAR's own results are then in the **Fabric Arch Review - Governance** Power BI report and in `report.md` in the run folder.
 4. In FAR's Lakehouse, open `Files/far/<run-id>/` and download `findings.json` and `raw/workspace_inventory.json`.
 
 Limit FAR's workspace to the review team: its Lakehouse and report hold metadata about every workspace in scope.
