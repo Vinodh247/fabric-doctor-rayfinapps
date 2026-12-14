@@ -2,7 +2,7 @@
 
 **Architecture health check for Microsoft Fabric.**
 
-Fabric Doctor is a Microsoft Fabric App built with Rayfin. You answer 18 questions about how your Fabric estate is built and run. It then:
+Fabric Doctor is a Microsoft Fabric App built with Rayfin. It assesses 18 practices in how your Fabric estate is built and run, either from tenant evidence collected by Microsoft's [Fabric Architecture Review (FAR)](https://github.com/microsoft/fabric-architecture-review) or from your own answers. It then:
 
 - scores six disciplines (Platform Architecture, Data Engineering, Security, Governance, DevOps and Observability) out of 100
 - rates the estate from **Critical** to **Excellent**, with critical findings capping the rating
@@ -10,9 +10,95 @@ Fabric Doctor is a Microsoft Fabric App built with Rayfin. You answer 18 questio
 - plans the fixes as a 30/60/90-day roadmap with an impact × effort matrix
 - simulates what-if changes and shows the fewest fixes needed to reach the next rating band
 - adapts to your estate: questions that don't apply can be marked not applicable
+- records what each assessment covers (organisation, tenant, workspaces, capacity, environment)
 - saves each assessment to your account so you can track progress over time
 
-It is a guided self-assessment. It does not connect to, scan or change your Fabric tenant.
+Fabric Doctor itself never connects to, scans or changes your Fabric tenant. Tenant evidence comes from a FAR review that you run read-only and import as files.
+
+## Assess with tenant evidence (FAR import)
+
+Self-reported answers can be optimistic or out of date. Importing a FAR review bases the answers FAR can see on what is actually in your tenant:
+
+- **Answered from FAR evidence:** the answer is pre-filled, for example production on a Trial capacity scores 0.
+- **Narrowed by FAR evidence:** answers the evidence rules out are locked until you choose **Override FAR evidence**. Overrides are shown on the report.
+- **Not assessed:** anything FAR could not read, such as items on a paused capacity, is reported as a gap, never as a pass.
+- **Self-reported:** questions FAR cannot see, such as Delta table maintenance and testing, are answered as usual, with related FAR findings shown for context.
+
+The in-app guide (**How to use** in the header) covers the same steps, plus how to interpret results, a glossary, guardrails and limitations.
+
+### 1. Run FAR on the tenant
+
+FAR's local mode runs on your computer with your own sign-in, reads metadata only and creates nothing in the tenant.
+Fabric Doctor supports FAR release `v2026.12.0` (profile `far-architecture-v1`).
+
+You need Python 3.11 or later, Git and the Azure CLI, and an account in the tenant with:
+
+| Role | Gives |
+| --- | --- |
+| **Fabric Administrator** | Full coverage, including tenant settings and the tenant-wide inventory |
+| Workspace **Admin** | Git integration status for that workspace |
+| Workspace **Member** or higher | Semantic model, pipeline and notebook definitions. **Viewer** is not enough. |
+
+Missing roles do not fail the run. The affected checks are reported as not assessed.
+
+Install FAR outside this repository, so tenant metadata never ends up in a commit:
+
+```bash
+git clone --branch v2026.12.0 https://github.com/microsoft/fabric-architecture-review.git far
+cd far
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env.far
+```
+
+Edit `.env.far`:
+
+| Setting | Value |
+| --- | --- |
+| `TENANT_ID` | The tenant you are reviewing |
+| `WORKSPACE_IDS` | Comma-separated workspace IDs. Start with one or two. Empty means every workspace you can see. |
+| `CLIENT_NAME`, `ENGAGEMENT_NAME`, `REVIEWER_NAME` | Labels for FAR's own report |
+| `OUTPUT_DIR` | A folder per engagement, for example `output/far/contoso` |
+
+**Declare production workspaces** in `config/policy.yaml`, under `scope.production_workspace_ids` and `scope.nonproduction_workspace_ids`.
+FAR never infers production from names, and without this declaration it skips its production checks (source control, deployment pipelines, sensitivity labels, endorsement, OneLake roles), so Fabric Doctor can pre-fill much less.
+
+Sign in and run the collection and analysis:
+
+```bash
+az login --tenant <tenant-id>
+bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh
+```
+
+On Windows, use `scripts/powershell/01_collect.ps1` and `02_analyze.ps1`. See FAR's [local review guide](https://github.com/microsoft/fabric-architecture-review/blob/main/docs/local-review.md).
+
+Before running, resume any paused capacities you want fully assessed: FAR can list their workspaces but cannot read the items in them.
+
+### 2. Import the review
+
+1. Open Fabric Doctor and choose **Import FAR review** on the home page.
+2. Add `findings.json` from the output folder (required) and `raw/workspace_inventory.json` (optional, recommended). The inventory shows whether security groups are used and which questions do not apply, for example no pipelines.
+3. Check the summary: review date, workspaces, which are declared production, capacities, and any paused capacity warnings.
+4. Choose **Continue**. Workspaces, capacities and environment are filled in from FAR. Type the organisation, and the tenant if you want it on the report.
+5. Go through the six steps. Check each pre-filled answer, expand **FAR findings** to see the rules and workspaces behind it, override only where you know something FAR cannot see, and answer the remaining questions.
+6. Choose **See results**. The report states that it is based on a FAR review, its date, and how many answers were answered, narrowed or overridden. Each finding carries its evidence note.
+
+### What is kept
+
+- Both files are read in the browser and are **not uploaded or stored**.
+- From the inventory, only counts are kept: items per type, and users, groups and apps with access. Names, emails and IDs of people are discarded.
+- The saved assessment holds the scores, answers, the scope you confirmed, the FAR review date and a one-line evidence note per question.
+- Before importing a client's review, make sure the client agrees to that summary being stored in your Fabric Doctor deployment.
+
+### Limits
+
+- About half the questions stay self-reported even with evidence.
+- Without FUAM (Fabric Unified Admin Monitoring), FAR has no usage, failure-rate or capacity history. Monitoring questions stay self-reported.
+- Group membership is not expanded, and notebook scans for credentials or hard-coded values are pattern matches.
+- A review is a snapshot. Rerun FAR after changes and compare assessments with the same scope.
+- How FAR findings map to answers is Fabric Doctor's judgement. The mapping and its validation against a real run are documented in [docs/far-integration-mapping.md](docs/far-integration-mapping.md).
+
+FAR is an open-source Microsoft solution accelerator that its authors describe as not an official Microsoft product. Fabric Doctor is not affiliated with Microsoft. Results are guidance, not an audit or a compliance certification.
 
 ## Deploy your own copy
 
@@ -107,7 +193,7 @@ The site is protected: everyone must sign in with a Microsoft Entra account in y
 - **Anyone else:** share the Fabric data app item with them in the Fabric portal. They need the **Run and interact** permission (Read and execute).
 
 Each person can only see, open and delete their own assessments in the app. This is enforced on the server.
-People with access to the workspace's SQL database can query all saved assessments directly, including users' email addresses, so limit workspace access to the app's administrators.
+People with access to the workspace's SQL database can query all saved assessments directly, including users' email addresses, the organisations and workspaces assessed, and FAR evidence notes, so limit workspace access to the app's administrators.
 
 ### Updating to a newer version
 
