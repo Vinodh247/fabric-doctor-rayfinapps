@@ -56,7 +56,15 @@ Before running, resume any paused capacities you want fully assessed: FAR can li
 
 #### Option A: Local mode
 
-You need Python 3.11 or later, Git and the Azure CLI. Install FAR outside this repository, so tenant metadata never ends up in a commit:
+You need Python 3.11 or later, Git and the Azure CLI. If any are missing:
+
+| OS | Install |
+| --- | --- |
+| Windows | `winget install Python.Python.3.12 Git.Git Microsoft.AzureCLI`, then open a new PowerShell window |
+| macOS | `brew install python git azure-cli` |
+| Linux | Use your distribution's packages for Python and Git, and Microsoft's [Azure CLI install guide](https://learn.microsoft.com/cli/azure/install-azure-cli-linux) |
+
+Install FAR outside this repository, so tenant metadata never ends up in a commit:
 
 macOS or Linux:
 
@@ -128,6 +136,7 @@ Limit FAR's workspace to the review team: its Lakehouse and report hold metadata
 
 1. Open Fabric Doctor and choose **Import FAR review** on the home page.
 2. Add `findings.json` from the output folder (required) and `raw/workspace_inventory.json` (optional, recommended). The inventory shows whether security groups are used and which questions do not apply, for example no pipelines.
+   To jump to the output folder in the file picker, paste its path into the address bar on Windows, or press Cmd+Shift+G on macOS.
 3. Check the summary: review date, workspaces, which are declared production, capacities, and any paused capacity warnings.
 4. Choose **Continue**. Workspaces, capacities and environment are filled in from FAR. Type the organisation, and the tenant if you want it on the report.
 5. Go through the six steps. Check each pre-filled answer, expand **FAR findings** to see the rules and workspaces behind it, override only where you know something FAR cannot see, and answer the remaining questions.
@@ -166,6 +175,8 @@ Nothing is sent to the original author.
 | Node.js 20 or later | With npm. |
 | GitHub CLI and Git | The Rayfin tooling requires the GitHub CLI. |
 | OS credential storage | The Rayfin CLI keeps its sign-in tokens in the operating system keychain. In dev containers, Codespaces or Linux without a keychain, see the note in step 3. |
+
+The commands below work unchanged in PowerShell or Command Prompt on Windows, and in a macOS or Linux terminal.
 
 ### 1. Get the code
 
