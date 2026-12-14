@@ -41,6 +41,7 @@ import { cn } from '@/lib/utils';
 const SECTIONS = [
   { id: 'quick-start', label: 'How to use it?' },
   { id: 'what', label: 'What it is' },
+  { id: 'far', label: 'FAR explained' },
   { id: 'run-far', label: 'Step 1: Run FAR (local or Fabric)' },
   { id: 'import', label: 'Step 2: Import and review' },
   { id: 'results', label: 'Step 3: Use the results' },
@@ -322,6 +323,12 @@ function LocalModeSteps() {
         </p>
       )}
 
+      <CodeBlock label="5. Optional: FAR's own readable report (any operating system)">{`python -m reports.render_report --findings output/far/contoso/findings.json --out output/far/contoso/report.md --raw-dir output/far/contoso/raw`}</CodeBlock>
+      <p className="text-300 leading-300 text-muted-foreground">
+        Replace <Code>output/far/contoso</Code> with your <Code>OUTPUT_DIR</Code>. Open <Code>report.md</Code> in any Markdown
+        viewer. Fabric Doctor does not need it.
+      </p>
+
       <p className="flex items-start gap-200 rounded-xl bg-muted p-400 text-300 leading-300">
         <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
         <span>
@@ -394,7 +401,8 @@ function FabricModeSteps() {
               <>
                 Open <Strong>Fabric Arch Review Pipeline</Strong> and select <Strong>Run</Strong>. Set <Code>WORKSPACE_IDS</Code>{' '}
                 to one or two workspace IDs to start; <Strong>leaving it blank reviews every workspace the identity can see</Strong>.
-                Wait for Collect, Analyze, Report and Gold to finish.
+                Wait for Collect, Analyze, Report and Gold to finish. FAR&apos;s own results are then in the{' '}
+                <Strong>Fabric Arch Review - Governance</Strong> Power BI report and in <Code>report.md</Code> in the run folder.
               </>
             ),
           },
@@ -420,6 +428,271 @@ function FabricModeSteps() {
         </span>
       </p>
     </>
+  );
+}
+
+const FAR_DIMENSIONS: { name: string; examples: string }[] = [
+  { name: 'Architecture', examples: 'Workspace boundaries, capacity hosting, storage modes, pipeline and notebook contracts, dependencies' },
+  { name: 'Governance', examples: 'Administrator continuity, naming, documentation, endorsement, sensitivity labels' },
+  { name: 'Operations', examples: 'Source control, deployment pipelines, capacity state and SKU fit' },
+  { name: 'Reliability', examples: 'Production concentration, pipeline failure paths, dependencies on non-production, recovery readiness' },
+  { name: 'Security', examples: 'Sharing, direct access, tenant settings, network controls, OneLake roles, semantic-model RLS and OLS' },
+];
+
+const FAR_PHASES: { title: string; body: ReactNode }[] = [
+  {
+    title: 'Configure',
+    body: 'You choose the workspaces in scope and declare which are production, plus any requirements you want checked. FAR never guesses these from names.',
+  },
+  {
+    title: 'Collect',
+    body: (
+      <>
+        FAR reads metadata from the Fabric and Power BI APIs for the workspaces in scope and saves it in the <Code>raw/</Code>{' '}
+        folder.
+      </>
+    ),
+  },
+  {
+    title: 'Analyze',
+    body: (
+      <>
+        Each of the 75 rules is checked: workspace rules per workspace, capacity rules per capacity, tenant rules once. The result
+        is <Code>findings.json</Code>, <Strong>the file Fabric Doctor imports</Strong>.
+      </>
+    ),
+  },
+  {
+    title: 'Report (optional for Fabric Doctor)',
+    body: (
+      <>
+        FAR renders its own readable report, <Code>report.md</Code>, with its score and a table of every rule. In Fabric mode a
+        Power BI report is built as well.
+      </>
+    ),
+  },
+];
+
+const FAR_OUTPUTS: { file: string; what: string; use: ReactNode }[] = [
+  { file: 'findings.json', what: 'Every rule result, one row per rule and workspace, capacity or tenant', use: <Strong>Import (required)</Strong> },
+  {
+    file: 'raw/workspace_inventory.json',
+    what: 'The workspaces, their items and who has access',
+    use: <Strong>Import (recommended)</Strong>,
+  },
+  { file: 'report.md', what: "FAR's own readable report", use: 'Read alongside, or share with the review team' },
+  { file: 'raw/ (other files)', what: 'The collected metadata behind each finding', use: 'Not needed' },
+  { file: 'review_config.json, run_manifest.json', what: 'The settings and FAR version used for the run', use: 'Not needed' },
+];
+
+const FAR_STATUSES: { status: string; meaning: string }[] = [
+  { status: 'pass', meaning: 'The control was checked and met.' },
+  { status: 'fail', meaning: 'The control was checked and not met. The finding names the workspace and a recommendation.' },
+  { status: 'info', meaning: 'A signal: something worth a look. It never passes, fails or changes the score.' },
+  { status: 'not_applicable', meaning: 'The rule does not apply, for example a production-only rule on a development workspace.' },
+  { status: 'unknown', meaning: 'A requirement was not declared, so FAR could not judge it. Declare it and rerun.' },
+  {
+    status: 'missing_evidence',
+    meaning: 'FAR could not read what it needed, for example without permission or on a paused capacity. Not a pass.',
+  },
+];
+
+/** A primer on FAR for people who have never used it: what it is, how a run works, what it produces and how to read it. */
+function FarExplainedSection() {
+  return (
+    <Section id="far" icon={<BookOpen aria-hidden className="icon-size-300" />} title="FAR explained: what it is and how it works">
+      <Card className="flex flex-col gap-600 text-300 leading-300">
+        <div className="flex flex-col gap-200">
+          <p>
+            The{' '}
+            <a href={FAR_REPO} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+              Fabric Architecture Review (FAR)
+            </a>{' '}
+            is an open-source solution accelerator published by Microsoft. It inspects how a Fabric estate is built and
+            configured, checks it against <Strong>75 rules</Strong>, and explains each finding with a next action.
+          </p>
+          <Bullets>
+            <li>
+              <Strong>It reads metadata only:</Strong> workspaces, items, roles, settings and structure. It does not read business
+              data, notebook code, DAX or M expressions, parameter values or secrets.
+            </li>
+            <li>
+              <Strong>It is not an official Microsoft product</Strong> and comes with no support. Check its results before acting on
+              them.
+            </li>
+            <li>
+              <Strong>Fabric Doctor does not run FAR for you.</Strong> You run it (Step 1), then bring its output here (Step 2).
+            </li>
+          </Bullets>
+        </div>
+
+        <div className="flex flex-col gap-200">
+          <h3 className="text-400 leading-400 font-semibold">What it checks</h3>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[32rem] text-left">
+              <caption className="sr-only">FAR review dimensions</caption>
+              <thead className="bg-muted">
+                <tr>
+                  <th scope="col" className="px-400 py-200 font-semibold">
+                    Dimension
+                  </th>
+                  <th scope="col" className="px-400 py-200 font-semibold">
+                    Examples
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {FAR_DIMENSIONS.map((row) => (
+                  <tr key={row.name} className="border-t border-border align-top">
+                    <th scope="row" className="px-400 py-200 font-semibold">
+                      {row.name}
+                    </th>
+                    <td className="px-400 py-200 text-muted-foreground">{row.examples}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-muted-foreground">
+            Rules come in three kinds. <Strong>Controls</Strong> pass or fail and make up FAR&apos;s score.{' '}
+            <Strong>Signals</Strong> point to something worth a look. <Strong>Coverage</Strong> rules say whether evidence was
+            available. The full list is in FAR&apos;s{' '}
+            <a href={`${FAR_REPO}/blob/main/docs/checklist-reference.md`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+              rule catalogue
+            </a>
+            .
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-300">
+          <h3 className="text-400 leading-400 font-semibold">How a review runs</h3>
+          <Steps steps={FAR_PHASES} />
+        </div>
+
+        <div className="flex flex-col gap-200">
+          <h3 className="text-400 leading-400 font-semibold">What a run produces</h3>
+          <p>
+            Everything goes into one output folder: <Code>OUTPUT_DIR</Code> in local mode, or the Lakehouse folder{' '}
+            <Code>Files/far/&lt;run-id&gt;/</Code> in Fabric mode.
+          </p>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[36rem] text-left">
+              <caption className="sr-only">FAR output files and how Fabric Doctor uses them</caption>
+              <thead className="bg-muted">
+                <tr>
+                  <th scope="col" className="px-400 py-200 font-semibold">
+                    File
+                  </th>
+                  <th scope="col" className="px-400 py-200 font-semibold">
+                    What it holds
+                  </th>
+                  <th scope="col" className="px-400 py-200 font-semibold">
+                    In Fabric Doctor
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {FAR_OUTPUTS.map((row) => (
+                  <tr key={row.file} className="border-t border-border align-top">
+                    <th scope="row" className="px-400 py-200 font-monospace text-200 font-semibold">
+                      {row.file}
+                    </th>
+                    <td className="px-400 py-200 text-muted-foreground">{row.what}</td>
+                    <td className="px-400 py-200">{row.use}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-200">
+          <h3 className="text-400 leading-400 font-semibold">What each result means</h3>
+          <dl className="grid grid-cols-1 gap-x-400 gap-y-200 sm:grid-cols-[max-content_1fr]">
+            {FAR_STATUSES.map((row) => (
+              <div key={row.status} className="contents">
+                <dt>
+                  <Code>{row.status}</Code>
+                </dt>
+                <dd className="text-muted-foreground">{row.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            <Strong>unknown and missing_evidence are never passes.</Strong> A review full of them usually means production was not
+            declared or the account lacked a role. Fix that and rerun before drawing conclusions.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-200">
+          <h3 className="text-400 leading-400 font-semibold">Reading FAR&apos;s own report</h3>
+          <p>
+            You do not need FAR&apos;s report to use Fabric Doctor, but it is worth a look. FAR&apos;s guidance is to read it in
+            this order:
+          </p>
+          <ol className="flex list-decimal flex-col gap-100 pl-500 marker:font-semibold">
+            <li>The architectural score and how many controls were assessed.</li>
+            <li>
+              Results with status <Code>fail</Code>: each names the workspace and a recommendation.
+            </li>
+            <li>
+              <Code>unknown</Code> and <Code>missing_evidence</Code>: gaps to close, not passes.
+            </li>
+            <li>Signals, to decide where to look next.</li>
+            <li>After making changes, rerun the same scope and compare.</li>
+          </ol>
+          <p className="flex items-start gap-200 rounded-xl bg-muted p-400">
+            <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+            <span>
+              <Strong>FAR&apos;s score and Fabric Doctor&apos;s score measure different things.</Strong> FAR&apos;s architectural
+              score is the share of assessed controls that pass, for example 5 of 13 is 38.5%. Fabric Doctor&apos;s health score is
+              a weighted 0 to 100 across {QUESTIONS.length} practices, some answered from FAR and some by you. Expect them to
+              differ, and quote each with its own name.
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-200">
+          <h3 className="text-400 leading-400 font-semibold">Before your first run</h3>
+          <ol className="flex list-decimal flex-col gap-100 pl-500 marker:font-semibold">
+            <li>
+              <Strong>Get permission</Strong> from whoever owns the tenant. FAR reads its configuration.
+            </li>
+            <li>
+              <Strong>Choose local or Fabric mode</Strong> (compared in Step 1). If unsure, start with local mode.
+            </li>
+            <li>
+              <Strong>Check your roles:</Strong> Fabric Administrator for full coverage, otherwise workspace Admin or Member on the
+              workspaces to review.
+            </li>
+            <li>
+              <Strong>Pick one or two workspaces</Strong> for the first run and copy their IDs. A workspace ID is the GUID after{' '}
+              <Code>/groups/</Code> in its address in the Fabric portal.
+            </li>
+            <li>
+              <Strong>Decide which are production.</Strong> You will declare this in FAR&apos;s configuration.
+            </li>
+            <li>
+              <Strong>Resume paused capacities</Strong> you want fully assessed. FAR cannot read items on a paused capacity.
+            </li>
+          </ol>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-200 rounded-xl border border-border p-400">
+          <Strong>The whole journey:</Strong>
+          {['Prepare', 'Run FAR', 'Find the output folder', 'Import into Fabric Doctor', 'Check pre-filled answers', 'Read the report'].map(
+            (stage, index, all) => (
+              <span key={stage} className="flex items-center gap-200">
+                <span className="rounded-full bg-accent px-300 py-100 text-200 leading-200 font-semibold text-accent-foreground">
+                  {stage}
+                </span>
+                {index < all.length - 1 && <ArrowRight aria-hidden className="icon-size-100 text-muted-foreground" />}
+              </span>
+            ),
+          )}
+        </div>
+      </Card>
+    </Section>
   );
 }
 
@@ -542,8 +815,11 @@ function QuickStart({ onStart, onImport }: { onStart: () => void; onImport: () =
       steps: [
         <>
           <Strong>Run FAR</Strong> against your tenant, read-only, on your computer (local mode) or inside the tenant (Fabric mode).{' '}
+          <a href="#far" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+            New to FAR?
+          </a>{' '}
           <a href="#run-far" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
-            How
+            How to run it
           </a>
         </>,
         <>
@@ -757,6 +1033,8 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
             </p>
           </Card>
         </Section>
+
+        <FarExplainedSection />
 
         <RunFarSection />
 

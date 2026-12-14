@@ -193,6 +193,22 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: CATEGORIES[0].name })).toBeVisible();
   });
 
+  it('explains FAR to first-time users before the run steps', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+
+    const primer = screen.getByRole('region', { name: /FAR explained/ });
+    expect(within(primer).getByRole('table', { name: 'FAR review dimensions' })).toBeVisible();
+    const outputs = within(primer).getByRole('table', { name: 'FAR output files and how Fabric Doctor uses them' });
+    expect(within(outputs).getByRole('rowheader', { name: 'findings.json' })).toBeVisible();
+    expect(within(primer).getByText(/could not read what it needed/)).toBeVisible();
+    expect(within(primer).getByText(/measure different things/)).toBeVisible();
+    // The primer comes before Step 1 in the page and in the table of contents.
+    const toc = within(screen.getByRole('navigation', { name: 'On this page' })).getAllByRole('link').map((l) => l.textContent);
+    expect(toc.indexOf('FAR explained')).toBeLessThan(toc.indexOf('Step 1: Run FAR (local or Fabric)'));
+  });
+
   it('lets the reader compare and switch between local and Fabric mode for running FAR', async () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
