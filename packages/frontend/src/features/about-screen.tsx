@@ -16,9 +16,11 @@ import {
   BookOpen,
   Calculator,
   ClipboardCheck,
+  Cloud,
   Compass,
   Database,
   FlaskConical,
+  Laptop,
   Lightbulb,
   ListChecks,
   Map as MapIcon,
@@ -28,7 +30,7 @@ import {
   Target,
   Terminal,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { StatusBadge } from '@/components/status';
 import { Button } from '@/components/ui/button';
@@ -39,7 +41,7 @@ import { cn } from '@/lib/utils';
 const SECTIONS = [
   { id: 'quick-start', label: 'How to use it?' },
   { id: 'what', label: 'What it is' },
-  { id: 'run-far', label: 'Step 1: Run FAR' },
+  { id: 'run-far', label: 'Step 1: Run FAR (local or Fabric)' },
   { id: 'import', label: 'Step 2: Import and review' },
   { id: 'results', label: 'Step 3: Use the results' },
   { id: 'interpret', label: 'How to interpret results' },
@@ -146,6 +148,389 @@ function Steps({ steps }: { steps: { title: string; body: ReactNode }[] }) {
   );
 }
 
+type FarMode = 'local' | 'fabric';
+
+const FAR_MODES: { id: FarMode; title: string; tagline: string; icon: ReactNode; bestFor: string }[] = [
+  {
+    id: 'local',
+    title: 'Option A: Local mode',
+    tagline: 'Run FAR on your own computer',
+    icon: <Laptop aria-hidden className="icon-size-400" />,
+    bestFor: 'One-off reviews, consultants visiting a client, and trying FAR for the first time.',
+  },
+  {
+    id: 'fabric',
+    title: 'Option B: Fabric mode',
+    tagline: "Deploy FAR into the client's tenant",
+    icon: <Cloud aria-hidden className="icon-size-400" />,
+    bestFor: 'Repeat or scheduled reviews owned by the client, and teams that cannot install tools locally.',
+  },
+];
+
+const MODE_COMPARISON: { aspect: string; local: ReactNode; fabric: ReactNode }[] = [
+  { aspect: 'Where it runs', local: 'Your computer (Python)', fabric: 'Notebooks and a pipeline in a Fabric workspace' },
+  { aspect: 'Who it signs in as', local: 'You, through the Azure CLI', fabric: "The notebook's identity, or a service principal" },
+  {
+    aspect: 'What it creates in the tenant',
+    local: <Strong>Nothing</Strong>,
+    fabric: (
+      <>
+        <Strong>A Lakehouse, notebooks, a pipeline and Variable Libraries</Strong>, plus a Power BI report if enabled
+      </>
+    ),
+  },
+  {
+    aspect: 'Which tenant',
+    local: 'Any tenant you are a member or guest of',
+    fabric: 'Only the tenant that hosts the FAR workspace, so deploy it inside the tenant being reviewed',
+  },
+  { aspect: 'Capacity', local: 'None needed', fabric: 'Runs on an active Fabric capacity in that tenant' },
+  { aspect: 'Setup', local: 'About 20 minutes', fabric: 'About 30 minutes, then reusable and schedulable' },
+  { aspect: 'Review history', local: 'Folders on your disk', fabric: "Kept in FAR's Lakehouse, with a change view between runs" },
+  {
+    aspect: 'Files to import',
+    local: (
+      <>
+        Your output folder: <Code>findings.json</Code>, <Code>raw/workspace_inventory.json</Code>
+      </>
+    ),
+    fabric: (
+      <>
+        Lakehouse <Code>Files/far/&lt;run-id&gt;/</Code>: the same two files
+      </>
+    ),
+  },
+];
+
+type Shell = 'unix' | 'windows';
+
+const SHELLS: { id: Shell; label: string }[] = [
+  { id: 'unix', label: 'macOS or Linux' },
+  { id: 'windows', label: 'Windows (PowerShell)' },
+];
+
+const INSTALL_COMMANDS: Record<Shell, string> = {
+  unix: `git clone --branch v2026.12.0 ${FAR_REPO}.git far
+cd far
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env.far`,
+  windows: String.raw`git clone --branch v2026.12.0 ${FAR_REPO}.git far
+cd far
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env.far`,
+};
+
+const RUN_COMMANDS: Record<Shell, string> = {
+  unix: `az login --tenant <tenant-id>
+bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`,
+  windows: String.raw`az login --tenant <tenant-id>
+.\scripts\powershell\01_collect.ps1
+.\scripts\powershell\02_analyze.ps1`,
+};
+
+function LocalModeSteps() {
+  const [shell, setShell] = useState<Shell>('unix');
+  const label = SHELLS.find((s) => s.id === shell)!.label;
+  return (
+    <>
+      <p className="text-300 leading-300">
+        FAR runs on your computer with your own sign-in, reads metadata only and <Strong>creates nothing in the tenant</Strong>.
+        Choose your operating system to see the matching commands. FAR&apos;s{' '}
+        <a href={`${FAR_REPO}/blob/main/docs/local-review.md`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+          local review guide
+        </a>{' '}
+        has the same steps.
+      </p>
+
+      <div role="group" aria-label="Operating system" className="flex w-fit flex-wrap gap-100 rounded-xl bg-muted p-100">
+        {SHELLS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={shell === option.id}
+            onClick={() => setShell(option.id)}
+            className={cn(
+              'h-9 rounded-lg px-300 text-[length:var(--text-300)] font-semibold whitespace-nowrap transition-colors',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              shell === option.id ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-200">
+        <h3 className="text-400 leading-400 font-semibold">You need</h3>
+        <Bullets>
+          <li>
+            Python 3.11 or later, Git, and the Azure CLI
+            {shell === 'windows' ? ', run from a PowerShell window' : ''}.
+          </li>
+          <li>
+            An account in the tenant. <Strong>Fabric Administrator</Strong> gives full coverage, including tenant settings. Without
+            it, use workspace <Strong>Admin</Strong> on the workspaces to review: Admin is needed for the Git check, and Member or
+            higher to read semantic model, pipeline and notebook definitions (Viewer is not enough).
+          </li>
+          <li>The IDs of the workspaces to review, and which of them are production.</li>
+        </Bullets>
+      </div>
+
+      <CodeBlock label={`1. Install FAR, outside any project folder (${label})`}>{INSTALL_COMMANDS[shell]}</CodeBlock>
+      {shell === 'windows' && (
+        <p className="text-300 leading-300 text-muted-foreground">
+          If PowerShell refuses to run <Code>Activate.ps1</Code> because scripts are disabled, run{' '}
+          <Code>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass</Code> in the same window first. It applies to that
+          window only.
+        </p>
+      )}
+
+      <div className="flex flex-col gap-200">
+        <h3 className="text-400 leading-400 font-semibold">2. Set the scope in .env.far</h3>
+        <Bullets>
+          <li>
+            <Code>TENANT_ID</Code>: the tenant you are reviewing.
+          </li>
+          <li>
+            <Code>WORKSPACE_IDS</Code>: comma-separated workspace IDs. Start with one or two. Leaving it empty reviews every
+            workspace you can see.
+          </li>
+          <li>
+            <Code>OUTPUT_DIR</Code>: a folder per engagement, for example <Code>output/far/contoso</Code>.
+          </li>
+        </Bullets>
+      </div>
+
+      <div className="flex flex-col gap-200">
+        <h3 className="text-400 leading-400 font-semibold">3. Declare production workspaces</h3>
+        <p className="text-300 leading-300">
+          In <Code>config/policy.yaml</Code>, list production workspace IDs under <Code>production_workspace_ids</Code> and the
+          rest under <Code>nonproduction_workspace_ids</Code>.{' '}
+          <Strong>Without this, FAR skips its production checks</Strong> (source control, deployment, labels, endorsement, OneLake
+          roles) and Fabric Doctor can pre-fill much less.
+        </p>
+      </div>
+
+      <CodeBlock label={`4. Sign in and run (${label})`}>{RUN_COMMANDS[shell]}</CodeBlock>
+      {shell === 'windows' && (
+        <p className="text-300 leading-300 text-muted-foreground">
+          Run the two scripts one at a time and stop if the first reports a failure.
+        </p>
+      )}
+
+      <p className="flex items-start gap-200 rounded-xl bg-muted p-400 text-300 leading-300">
+        <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+        <span>
+          The two files to import are in your output folder: <Code>findings.json</Code> and{' '}
+          <Code>raw/workspace_inventory.json</Code>.{' '}
+          {shell === 'windows'
+            ? 'In the file picker, paste the folder path into the address bar to jump straight to it.'
+            : 'On a Mac, press Cmd+Shift+G in the file picker to type the folder path.'}{' '}
+          Keep the output folder out of source control: it holds tenant metadata.
+        </span>
+      </p>
+    </>
+  );
+}
+
+function FabricModeSteps() {
+  return (
+    <>
+      <p className="text-300 leading-300">
+        FAR is installed as items in a workspace <Strong>inside the tenant you are reviewing</Strong> and runs there as a
+        pipeline. No local installation is needed. Follow FAR's{' '}
+        <a href={`${FAR_REPO}/blob/main/fabric/DEPLOYMENT.md`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+          Fabric deployment guide
+        </a>{' '}
+        for the full detail; the steps that matter for Fabric Doctor are below.
+      </p>
+
+      <div className="flex flex-col gap-200">
+        <h3 className="text-400 leading-400 font-semibold">You need</h3>
+        <Bullets>
+          <li>
+            A workspace in the reviewed tenant on an <Strong>active</Strong> Fabric capacity. Use a dedicated workspace: FAR
+            leaves it out of its own review.
+          </li>
+          <li>
+            <Strong>Contributor or higher</Strong> on that workspace to deploy. The identity that runs the review needs the same
+            roles as in local mode: <Strong>Fabric Administrator</Strong> for tenant settings, workspace <Strong>Admin</Strong>{' '}
+            for the Git check, and Member or higher to read definitions.
+          </li>
+          <li>Agreement from the tenant owner, because this creates items and uses their capacity.</li>
+        </Bullets>
+      </div>
+
+      <Steps
+        steps={[
+          {
+            title: 'Import and run setup',
+            body: (
+              <>
+                Download <Code>fabric/setup.ipynb</Code> from the FAR release, then in the workspace choose{' '}
+                <Strong>Import › Notebook</Strong>. Set <Code>RELEASE_TAG</Code> to <Code>v2026.12.0</Code> and{' '}
+                <Code>DEPLOY_ONTOLOGY</Code> to <Code>&quot;false&quot;</Code> for a first run, then select <Strong>Run all</Strong>.
+                Setup creates the Lakehouse, notebooks, pipeline and Variable Libraries. It does not run a review.
+              </>
+            ),
+          },
+          {
+            title: 'Declare production workspaces',
+            body: (
+              <>
+                In the <Code>FAR_Thresholds</Code> Variable Library, set <Code>scope__production_workspace_ids</Code> and{' '}
+                <Code>scope__nonproduction_workspace_ids</Code>.{' '}
+                <Strong>Without this, FAR skips its production checks</Strong> and Fabric Doctor can pre-fill much less.
+              </>
+            ),
+          },
+          {
+            title: 'Run a scoped review',
+            body: (
+              <>
+                Open <Strong>Fabric Arch Review Pipeline</Strong> and select <Strong>Run</Strong>. Set <Code>WORKSPACE_IDS</Code>{' '}
+                to one or two workspace IDs to start; <Strong>leaving it blank reviews every workspace the identity can see</Strong>.
+                Wait for Collect, Analyze, Report and Gold to finish.
+              </>
+            ),
+          },
+          {
+            title: 'Download the two files',
+            body: (
+              <>
+                In FAR&apos;s Lakehouse, open <Code>Files › far</Code> and the folder for the run (its run ID). Download{' '}
+                <Code>findings.json</Code> and <Code>raw/workspace_inventory.json</Code>, then import them here exactly as in local
+                mode.
+              </>
+            ),
+          },
+        ]}
+      />
+
+      <p className="flex items-start gap-200 rounded-xl bg-muted p-400 text-300 leading-300">
+        <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
+        <span>
+          FAR&apos;s Lakehouse and report hold review metadata about every workspace in scope. Limit that workspace to the review
+          team, and never give workspace owners a role on it. Fabric mode also gives you FAR&apos;s own Power BI report; Fabric
+          Doctor adds the scored health check, findings and roadmap on top.
+        </span>
+      </p>
+    </>
+  );
+}
+
+/** Step 1: the two ways to run FAR, compared side by side, then the chosen option's steps. */
+function RunFarSection() {
+  const [mode, setMode] = useState<FarMode>('local');
+
+  function onKey(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const next: FarMode = mode === 'local' ? 'fabric' : 'local';
+    setMode(next);
+    document.getElementById(`far-mode-tab-${next}`)?.focus();
+  }
+
+  return (
+    <Section id="run-far" icon={<Terminal aria-hidden className="icon-size-300" />} title="Step 1: Run FAR on your tenant">
+      <Card className="flex flex-col gap-600">
+        <p className="text-300 leading-300">
+          Skip this step if you are answering the questions yourself. FAR can run in{' '}
+          <Strong>two ways, and both produce the same files</Strong>, so the import works the same either way. Compare them, then
+          open the option you want to follow.
+        </p>
+
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[36rem] text-left text-300 leading-300">
+            <caption className="sr-only">Local mode compared with Fabric mode</caption>
+            <thead className="bg-muted">
+              <tr>
+                <th scope="col" className="w-1/4 px-400 py-200 font-semibold">
+                  <span className="sr-only">Aspect</span>
+                </th>
+                <th scope="col" className="px-400 py-200 font-semibold">
+                  Local mode
+                </th>
+                <th scope="col" className="px-400 py-200 font-semibold">
+                  Fabric mode
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {MODE_COMPARISON.map((row) => (
+                <tr key={row.aspect} className="border-t border-border align-top">
+                  <th scope="row" className="px-400 py-200 font-semibold">
+                    {row.aspect}
+                  </th>
+                  <td className="px-400 py-200 text-muted-foreground">{row.local}</td>
+                  <td className="px-400 py-200 text-muted-foreground">{row.fabric}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-col gap-400">
+          <div role="tablist" aria-label="Ways to run FAR" className="grid grid-cols-1 gap-300 md:grid-cols-2">
+            {FAR_MODES.map((option) => {
+              const selected = mode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  id={`far-mode-tab-${option.id}`}
+                  role="tab"
+                  type="button"
+                  aria-selected={selected}
+                  aria-controls="far-mode-panel"
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setMode(option.id)}
+                  onKeyDown={onKey}
+                  className={cn(
+                    'flex items-start gap-300 rounded-2xl border-2 p-400 text-left transition-colors',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    selected ? 'border-primary bg-accent' : 'border-border bg-background/60 hover:border-primary/50',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                      selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    {option.icon}
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-100">
+                    <span className="text-400 leading-400 font-bold">{option.title}</span>
+                    <span className="text-300 leading-300 font-semibold">{option.tagline}</span>
+                    <span className="text-200 leading-200 text-muted-foreground">Best for: {option.bestFor}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            role="tabpanel"
+            id="far-mode-panel"
+            aria-labelledby={`far-mode-tab-${mode}`}
+            className="flex flex-col gap-500 rounded-2xl border border-border p-500"
+          >
+            {mode === 'local' ? (
+              <LocalModeSteps />
+            ) : (
+              <FabricModeSteps />
+            )}
+          </div>
+        </div>
+      </Card>
+    </Section>
+  );
+}
+
 /** The first thing on the page: two short paths a first-time user can follow without reading further. */
 function QuickStart({ onStart, onImport }: { onStart: () => void; onImport: () => void }) {
   const paths = [
@@ -156,7 +541,7 @@ function QuickStart({ onStart, onImport }: { onStart: () => void; onImport: () =
       time: 'about 30 minutes the first time, 10 after',
       steps: [
         <>
-          <Strong>Run FAR</Strong> against your tenant, read-only, on your computer.{' '}
+          <Strong>Run FAR</Strong> against your tenant, read-only, on your computer (local mode) or inside the tenant (Fabric mode).{' '}
           <a href="#run-far" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
             How
           </a>
@@ -264,6 +649,14 @@ const GLOSSARY: { term: string; definition: ReactNode }[] = [
     term: 'FAR (Fabric Architecture Review)',
     definition: 'An open-source Microsoft solution accelerator that reads a Fabric tenant read-only and records findings against 75 rules. Fabric Doctor imports its results.',
   },
+  {
+    term: 'Local mode',
+    definition: 'Running FAR on your own computer, signed in as you. Creates nothing in the tenant and can review any tenant you belong to.',
+  },
+  {
+    term: 'Fabric mode',
+    definition: "Running FAR as notebooks and a pipeline in a workspace inside the reviewed tenant. Creates FAR's own items there and keeps review history.",
+  },
   { term: 'FUAM', definition: 'Fabric Unified Admin Monitoring. An optional monitoring solution FAR can read for usage, failure and capacity history. Not required.' },
   { term: 'FAR finding', definition: 'One rule checked against one workspace, capacity or the tenant, with a status such as pass, fail, info or not assessed.' },
   { term: 'Control, signal, coverage', definition: 'FAR rule types. Controls pass or fail. Signals flag something to review but never pass or fail. Coverage says whether evidence was available.' },
@@ -338,14 +731,22 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
               disciplines, flags anti-patterns by severity and turns every gap into a specific recommendation backed by Microsoft
               documentation, a 30/60/90-day roadmap and a What-if simulator.
             </p>
-            <p>
-              Answers can come from two places. <Strong>Tenant evidence:</Strong> you run the open-source{' '}
-              <a href={FAR_REPO} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
-                Fabric Architecture Review (FAR)
-              </a>
-              , which reads your tenant read-only, and import its results. Fabric Doctor pre-fills or narrows the answers FAR can see.{' '}
-              <Strong>Your own answers:</Strong> you answer every question yourself, with no setup.
-            </p>
+            <div className="flex flex-col gap-200">
+              <p>Answers can come from two places:</p>
+              <ol className="flex list-decimal flex-col gap-200 pl-500 marker:font-semibold">
+                <li>
+                  <Strong>Tenant evidence:</Strong> you run the open-source{' '}
+                  <a href={FAR_REPO} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+                    Fabric Architecture Review (FAR)
+                  </a>
+                  , which reads your tenant read-only, and import its results. Fabric Doctor pre-fills or narrows the answers FAR
+                  can see.
+                </li>
+                <li>
+                  <Strong>Your own answers:</Strong> you answer every question yourself, with no setup.
+                </li>
+              </ol>
+            </div>
             <p>
               Fabric Doctor does not scan your tenant itself. It reads the output of a FAR review that you run, and otherwise relies
               on your answers.
@@ -357,76 +758,7 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
           </Card>
         </Section>
 
-        <Section id="run-far" icon={<Terminal aria-hidden className="icon-size-300" />} title="Step 1: Run FAR on your tenant">
-          <Card className="flex flex-col gap-500">
-            <p className="text-300 leading-300">
-              Skip this step if you are answering the questions yourself. FAR's local mode runs on your computer with your own
-              sign-in, reads metadata only and <Strong>creates nothing in your tenant</Strong>. The commands below are for macOS or
-              Linux; FAR's{' '}
-              <a href={`${FAR_REPO}/blob/main/docs/local-review.md`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
-                local review guide
-              </a>{' '}
-              has the Windows PowerShell equivalents.
-            </p>
-
-            <div className="flex flex-col gap-200">
-              <h3 className="text-400 leading-400 font-semibold">You need</h3>
-              <Bullets>
-                <li>Python 3.11 or later, Git, and the Azure CLI.</li>
-                <li>
-                  An account in the tenant. <Strong>Fabric Administrator</Strong> gives full coverage, including tenant settings. Without
-                  it, use workspace <Strong>Admin</Strong> on the workspaces to review: Admin is needed for the Git check, and Member or
-                  higher to read semantic model, pipeline and notebook definitions (Viewer is not enough).
-                </li>
-                <li>The IDs of the workspaces to review, and which of them are production.</li>
-              </Bullets>
-            </div>
-
-            <CodeBlock label="1. Install FAR, outside any project folder">{`git clone --branch v2026.12.0 ${FAR_REPO}.git far
-cd far
-python3 -m venv .venv && source .venv/bin/activate
-python -m pip install -r requirements.txt
-cp .env.example .env.far`}</CodeBlock>
-
-            <div className="flex flex-col gap-200">
-              <h3 className="text-400 leading-400 font-semibold">2. Set the scope in .env.far</h3>
-              <Bullets>
-                <li>
-                  <Code>TENANT_ID</Code>: the tenant you are reviewing.
-                </li>
-                <li>
-                  <Code>WORKSPACE_IDS</Code>: comma-separated workspace IDs. Start with one or two. Leaving it empty reviews every
-                  workspace you can see.
-                </li>
-                <li>
-                  <Code>OUTPUT_DIR</Code>: a folder per engagement, for example <Code>output/far/contoso</Code>.
-                </li>
-              </Bullets>
-            </div>
-
-            <div className="flex flex-col gap-200">
-              <h3 className="text-400 leading-400 font-semibold">3. Declare production workspaces</h3>
-              <p className="text-300 leading-300">
-                In <Code>config/policy.yaml</Code>, list production workspace IDs under <Code>production_workspace_ids</Code> and the
-                rest under <Code>nonproduction_workspace_ids</Code>.{' '}
-                <Strong>Without this, FAR skips its production checks</Strong> (source control, deployment, labels, endorsement,
-                OneLake roles) and Fabric Doctor can pre-fill much less.
-              </p>
-            </div>
-
-            <CodeBlock label="4. Sign in and run">{`az login --tenant <tenant-id>
-bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`}</CodeBlock>
-
-            <p className="flex items-start gap-200 rounded-xl bg-muted p-400 text-300 leading-300">
-              <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
-              <span>
-                The two files to import are in your output folder: <Code>findings.json</Code> and{' '}
-                <Code>raw/workspace_inventory.json</Code>. On a Mac, press Cmd+Shift+G in the file picker to type the folder path.
-                Keep the output folder out of source control: it holds tenant metadata.
-              </span>
-            </p>
-          </Card>
-        </Section>
+        <RunFarSection />
 
         <Section id="import" icon={<ScanSearch aria-hidden className="icon-size-300" />} title="Step 2: Import and review the answers">
           <Card>
@@ -755,8 +1087,10 @@ bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`}</CodeBlock>
             <p className="text-300 leading-300 text-muted-foreground">What Fabric Doctor does to keep results honest and data safe:</p>
             <Bullets>
               <li>
-                <Strong>Read-only evidence.</Strong> FAR's local mode only reads metadata and creates nothing in your tenant. Fabric
-                Doctor never connects to your tenant itself.
+                <Strong>Read-only evidence.</Strong> In both modes FAR reads metadata, not business data, and does not change the
+                workspaces it reviews (its temporary-access option is off by default; leave it off). Local mode creates nothing in
+                the tenant; Fabric mode creates FAR&apos;s own items in one workspace. Fabric Doctor never connects to your tenant
+                itself.
               </li>
               <li>
                 <Strong>Files stay in your browser.</Strong> Imported files are read locally. From the inventory only counts are kept;
@@ -859,8 +1193,9 @@ bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`}</CodeBlock>
                 hosted by Fabric, and its backend and database are a Fabric item in the workspace the app is deployed to.
               </li>
               <li>
-                <Strong>FAR is a separate Microsoft tool, not part of this app.</Strong> You run it on your own computer with your own
-                permissions, then import its output files here.
+                <Strong>FAR is a separate tool, not part of this app.</Strong> It is an open-source Microsoft solution accelerator, not
+                an official product. You run it yourself, on your computer (local mode) or inside the tenant (Fabric mode), then
+                import its output files here.
               </li>
               <li>
                 Completed assessments are saved in this app's SQL database in Microsoft Fabric: scores, ratings, answers, findings,

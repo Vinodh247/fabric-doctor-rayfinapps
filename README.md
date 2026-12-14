@@ -24,14 +24,25 @@ Self-reported answers can be optimistic or out of date. Importing a FAR review b
 - **Not assessed:** anything FAR could not read, such as items on a paused capacity, is reported as a gap, never as a pass.
 - **Self-reported:** questions FAR cannot see, such as Delta table maintenance and testing, are answered as usual, with related FAR findings shown for context.
 
-The in-app guide (**How to use** in the header) covers the same steps, plus how to interpret results, a glossary, guardrails and limitations.
+The in-app guide (**How to use it?** on the home screen) covers the same steps, plus how to interpret results, a glossary, guardrails and limitations.
 
 ### 1. Run FAR on the tenant
 
-FAR's local mode runs on your computer with your own sign-in, reads metadata only and creates nothing in the tenant.
+FAR can run in two ways. Both read metadata only and produce the same files, so the import is identical.
 Fabric Doctor supports FAR release `v2026.12.0` (profile `far-architecture-v1`).
 
-You need Python 3.11 or later, Git and the Azure CLI, and an account in the tenant with:
+| | Option A: Local mode | Option B: Fabric mode |
+| --- | --- | --- |
+| Where it runs | Your computer (Python) | Notebooks and a pipeline in a Fabric workspace |
+| Signs in as | You, through the Azure CLI | The notebook's identity, or a service principal |
+| Creates in the tenant | **Nothing** | **A Lakehouse, notebooks, a pipeline and Variable Libraries**, plus a Power BI report if enabled |
+| Which tenant | Any tenant you are a member or guest of | Only the tenant hosting the FAR workspace, so deploy it inside the tenant being reviewed |
+| Capacity | None needed | An active Fabric capacity in that tenant |
+| Review history | Folders on your disk | Kept in FAR's Lakehouse, with a change view between runs |
+| Files to import | `findings.json`, `raw/workspace_inventory.json` in your output folder | The same two files in Lakehouse `Files/far/<run-id>/` |
+| Best for | One-off reviews, consultants visiting a client, first try | Repeat or scheduled reviews owned by the client, no local installs |
+
+Either way, the identity that runs the review needs these roles in the tenant:
 
 | Role | Gives |
 | --- | --- |
@@ -41,15 +52,35 @@ You need Python 3.11 or later, Git and the Azure CLI, and an account in the tena
 
 Missing roles do not fail the run. The affected checks are reported as not assessed.
 
-Install FAR outside this repository, so tenant metadata never ends up in a commit:
+Before running, resume any paused capacities you want fully assessed: FAR can list their workspaces but cannot read the items in them.
+
+#### Option A: Local mode
+
+You need Python 3.11 or later, Git and the Azure CLI. Install FAR outside this repository, so tenant metadata never ends up in a commit:
+
+macOS or Linux:
 
 ```bash
 git clone --branch v2026.12.0 https://github.com/microsoft/fabric-architecture-review.git far
 cd far
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env.far
 ```
+
+Windows (PowerShell):
+
+```powershell
+git clone --branch v2026.12.0 https://github.com/microsoft/fabric-architecture-review.git far
+cd far
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env.far
+```
+
+If PowerShell refuses to run `Activate.ps1` because scripts are disabled, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in the same window first.
 
 Edit `.env.far`:
 
@@ -65,14 +96,33 @@ FAR never infers production from names, and without this declaration it skips it
 
 Sign in and run the collection and analysis:
 
+macOS or Linux:
+
 ```bash
 az login --tenant <tenant-id>
 bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh
 ```
 
-On Windows, use `scripts/powershell/01_collect.ps1` and `02_analyze.ps1`. See FAR's [local review guide](https://github.com/microsoft/fabric-architecture-review/blob/main/docs/local-review.md).
+Windows (PowerShell), one script at a time, stopping if the first reports a failure:
 
-Before running, resume any paused capacities you want fully assessed: FAR can list their workspaces but cannot read the items in them.
+```powershell
+az login --tenant <tenant-id>
+.\scripts\powershell\01_collect.ps1
+.\scripts\powershell\02_analyze.ps1
+```
+
+See FAR's [local review guide](https://github.com/microsoft/fabric-architecture-review/blob/main/docs/local-review.md) for more detail.
+
+#### Option B: Fabric mode
+
+FAR is installed as items in a workspace inside the reviewed tenant and runs there as a pipeline. Get the tenant owner's agreement first: it creates items and uses their capacity. You need **Contributor or higher** on a dedicated workspace on an active capacity. Full detail is in FAR's [Fabric deployment guide](https://github.com/microsoft/fabric-architecture-review/blob/main/fabric/DEPLOYMENT.md).
+
+1. Download `fabric/setup.ipynb` from the FAR release and choose **Import > Notebook** in the workspace. Set `RELEASE_TAG` to `v2026.12.0` and `DEPLOY_ONTOLOGY` to `"false"` for a first run, then **Run all**. Setup creates the items; it does not run a review.
+2. **Declare production workspaces** in the `FAR_Thresholds` Variable Library: `scope__production_workspace_ids` and `scope__nonproduction_workspace_ids`.
+3. Open **Fabric Arch Review Pipeline**, select **Run**, and set `WORKSPACE_IDS` to one or two workspace IDs. Blank reviews every workspace the identity can see. Wait for Collect, Analyze, Report and Gold to finish.
+4. In FAR's Lakehouse, open `Files/far/<run-id>/` and download `findings.json` and `raw/workspace_inventory.json`.
+
+Limit FAR's workspace to the review team: its Lakehouse and report hold metadata about every workspace in scope.
 
 ### 2. Import the review
 

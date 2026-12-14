@@ -193,6 +193,38 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: CATEGORIES[0].name })).toBeVisible();
   });
 
+  it('lets the reader compare and switch between local and Fabric mode for running FAR', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /How to use it\?/ }));
+
+    const comparison = screen.getByRole('table', { name: 'Local mode compared with Fabric mode' });
+    expect(within(comparison).getByRole('rowheader', { name: 'What it creates in the tenant' })).toBeVisible();
+
+    const local = screen.getByRole('tab', { name: /Option A: Local mode/ });
+    const fabric = screen.getByRole('tab', { name: /Option B: Fabric mode/ });
+    expect(local).toHaveAttribute('aria-selected', 'true');
+    expect(within(screen.getByRole('tabpanel')).getByText(/az login --tenant/)).toBeVisible();
+
+    // Local mode shows macOS/Linux commands by default and PowerShell commands on request, with no stray indentation.
+    expect(screen.getByText(/source \.venv\/bin\/activate/).textContent).toMatch(/\ncd far\n/);
+    fireEvent.click(screen.getByRole('button', { name: 'Windows (PowerShell)' }));
+    expect(screen.getByRole('button', { name: 'Windows (PowerShell)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Scripts.Activate\.ps1/, { selector: 'code' }).textContent).toContain('Copy-Item .env.example .env.far');
+    expect(screen.getByText(/01_collect\.ps1/, { selector: 'code' })).toBeVisible();
+    expect(screen.queryByText(/scripts\/bash/)).toBeNull();
+
+    fireEvent.click(fabric);
+    expect(fabric).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByText('Download the two files')).toBeVisible();
+    expect(within(panel).queryByText(/az login --tenant/)).toBeNull();
+
+    fireEvent.keyDown(fabric, { key: 'ArrowLeft' });
+    expect(local).toHaveAttribute('aria-selected', 'true');
+    expect(local).toHaveFocus();
+  });
+
   it('returns from the guide to the home screen with Back', async () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);
