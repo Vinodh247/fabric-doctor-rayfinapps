@@ -90,8 +90,9 @@ You do not need FAR's report to use Fabric Doctor, but it is worth a look. FAR s
 2. **Choose local or Fabric mode** (compared below). If unsure, start with local mode.
 3. **Check your roles:** Fabric Administrator for full coverage, otherwise workspace Admin or Member on the workspaces to review.
 4. **Pick one or two workspaces** for the first run and copy their IDs. A workspace ID is the GUID after `/groups/` in its address in the Fabric portal.
-5. **Decide which are production.** You declare this in FAR's configuration.
-6. **Resume paused capacities** you want fully assessed. FAR cannot read items on a paused capacity.
+5. **Check their capacity** in each workspace's settings, under the license or workspace type. FAR reviews workspaces on Fabric, Premium or Trial capacity. It skips Pro (shared) and Premium Per User workspaces, deleted or inactive ones, and the built-in admin and Capacity Metrics workspaces.
+6. **Decide which are production.** You declare this in FAR's configuration.
+7. **Resume paused capacities** you want fully assessed. FAR cannot read items on a paused capacity.
 
 The whole journey: **Prepare → Run FAR → Find the output folder → Import into Fabric Doctor → Check pre-filled answers → Read the report.**
 
@@ -164,12 +165,13 @@ Edit `.env.far`:
 | Setting | Value |
 | --- | --- |
 | `TENANT_ID` | The tenant you are reviewing |
-| `WORKSPACE_IDS` | Comma-separated workspace IDs. Start with one or two. Empty means every workspace you can see. |
+| `WORKSPACE_IDS` | Comma-separated workspace IDs. Start with one or two. Empty means every workspace you can see. Keep a single `WORKSPACE_IDS` line in the file. |
 | `CLIENT_NAME`, `ENGAGEMENT_NAME`, `REVIEWER_NAME` | Labels for FAR's own report |
 | `OUTPUT_DIR` | A folder per engagement, for example `output/far/contoso` |
 
 **Declare production workspaces** in `config/policy.yaml`, under `scope.production_workspace_ids` and `scope.nonproduction_workspace_ids`.
 FAR never infers production from names, and without this declaration it skips its production checks (source control, deployment pipelines, sensitivity labels, endorsement, OneLake roles), so Fabric Doctor can pre-fill much less.
+`production_capacity_ids` declares every reviewed workspace on that capacity instead. It has no effect on a workspace that is on another capacity, and a workspace listed by ID always takes priority.
 
 Sign in and run the collection and analysis:
 
@@ -188,6 +190,8 @@ az login --tenant <tenant-id>
 .\scripts\powershell\02_analyze.ps1
 ```
 
+**Check before you import.** In the output of the collect script, find `Workspace inventory: N workspace(s) in review scope`. N should match the number of workspaces you listed. If it is 0, stop: the scripts still finish without an error, but the review is empty and Fabric Doctor will refuse it. See [FAR reviewed 0 workspaces](#far-reviewed-0-workspaces).
+
 Optionally, render FAR's own readable report (same command on every operating system; replace `output/far/contoso` with your `OUTPUT_DIR`):
 
 ```bash
@@ -202,7 +206,7 @@ FAR is installed as items in a workspace inside the reviewed tenant and runs the
 
 1. Download `fabric/setup.ipynb` from the FAR release and choose **Import > Notebook** in the workspace. Set `RELEASE_TAG` to `v2026.12.0` and `DEPLOY_ONTOLOGY` to `"false"` for a first run, then **Run all**. Setup creates the items; it does not run a review.
 2. **Declare production workspaces** in the `FAR_Thresholds` Variable Library: `scope__production_workspace_ids` and `scope__nonproduction_workspace_ids`.
-3. Open **Fabric Arch Review Pipeline**, select **Run**, and set `WORKSPACE_IDS` to one or two workspace IDs. Blank reviews every workspace the identity can see. Wait for Collect, Analyze, Report and Gold to finish. FAR's own results are then in the **Fabric Arch Review - Governance** Power BI report and in `report.md` in the run folder.
+3. Open **Fabric Arch Review Pipeline**, select **Run**, and set `WORKSPACE_IDS` to one or two workspace IDs. Blank reviews every workspace the identity can see. Each workspace must be on a Fabric, Premium or Trial capacity, and cannot be the one FAR is installed in. Wait for Collect, Analyze, Report and Gold to finish, and check that the Collect output does not say `0 workspace(s) in review scope`. FAR's own results are then in the **Fabric Arch Review - Governance** Power BI report and in `report.md` in the run folder.
 4. In FAR's Lakehouse, open `Files/far/<run-id>/` and download `findings.json` and `raw/workspace_inventory.json`.
 
 Limit FAR's workspace to the review team: its Lakehouse and report hold metadata about every workspace in scope.
@@ -210,12 +214,39 @@ Limit FAR's workspace to the review team: its Lakehouse and report hold metadata
 ### 2. Import the review
 
 1. Open Fabric Doctor and choose **Import FAR review** on the home page.
-2. Add `findings.json` from the output folder (required) and `raw/workspace_inventory.json` (optional, recommended). The inventory shows whether security groups are used and which questions do not apply, for example no pipelines.
+2. Add `findings.json` from the output folder (required) and `raw/workspace_inventory.json` (optional, recommended). The inventory shows whether security groups are used, which questions do not apply (for example no pipelines), and exactly why FAR skipped a workspace. Both files must come from the same run.
    To jump to the output folder in the file picker, paste its path into the address bar on Windows, or press Cmd+Shift+G on macOS.
-3. Check the summary: review date, workspaces, which are declared production, capacities, and any paused capacity warnings.
+3. Check the summary: review date, workspaces, which are declared production, capacities, and any warnings about paused capacities or workspaces FAR did not cover.
 4. Choose **Continue**. Workspaces, capacities and environment are filled in from FAR. Type the organisation, and the tenant if you want it on the report.
 5. Go through the six steps. Check each pre-filled answer, expand **FAR findings** to see the rules and workspaces behind it, override only where you know something FAR cannot see, and answer the remaining questions.
 6. Choose **See results**. The report states that it is based on a FAR review, its date, and how many answers were answered, narrowed or overridden. Each finding carries its evidence note.
+
+### FAR reviewed 0 workspaces
+
+Fabric Doctor refuses a review with no workspaces, because it holds no evidence. FAR found none of the workspaces you listed, or found them and skipped them.
+
+**Import `raw/workspace_inventory.json` as well** and Fabric Doctor names each workspace, the reason and the fix. To check without the app, run this in the `far` folder with your `OUTPUT_DIR` and workspace ID:
+
+macOS or Linux:
+
+```bash
+python -c "import json; d = json.load(open('output/far/contoso/raw/workspace_inventory.json', encoding='utf-8')); print([w for w in d['excludedWorkspaces'] if w['id'].lower() == '<workspace-id>'.lower()])"
+```
+
+Windows (PowerShell):
+
+```powershell
+(Get-Content output\far\contoso\raw\workspace_inventory.json -Raw | ConvertFrom-Json).excludedWorkspaces | Where-Object id -eq '<workspace-id>'
+```
+
+| Result | Meaning |
+| --- | --- |
+| `isOnDedicatedCapacity` is false | The workspace is on Pro (shared) capacity |
+| `capacitySku` is `PP3`, or `isOnPremiumPerUserCapacity` is true | The workspace is on Premium Per User |
+| `state` is not Active | The workspace is deleted or inactive |
+| Nothing is returned | Check the workspace ID and that you signed in to the right tenant |
+
+Move the workspace to a Fabric or Premium capacity, or choose another one, then run collect and analyze again.
 
 ### What is kept
 

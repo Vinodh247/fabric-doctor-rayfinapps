@@ -28,7 +28,7 @@ vi.mock('@/hooks/auth.context', () => ({
 }));
 
 import App from '@/App';
-import { farFindings, farInventory } from '@/test/far-fixture';
+import { emptyFarFindings, farFindings, farInventory, skippedInventory } from '@/test/far-fixture';
 
 function jsonFile(name: string, value: unknown): File {
   return new File([JSON.stringify(value)], name, { type: 'application/json' });
@@ -446,6 +446,26 @@ describe('App', () => {
       capacity: '',
       environment: 'production',
     });
+  });
+
+  it('refuses a FAR review that covered no workspaces and explains why', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Import FAR review/ }));
+    fireEvent.change(screen.getByLabelText(/^Findings/), { target: { files: [jsonFile('findings.json', emptyFarFindings())] } });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('FAR reviewed 0 workspaces');
+    expect(alert).toHaveTextContent('Premium Per User');
+    expect(alert).toHaveTextContent('To see the exact reason, add workspace_inventory.json');
+    expect(screen.queryByRole('region', { name: 'FAR review summary' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
+
+    // With the inventory, the message names the workspace and the cause.
+    const id = '33333333-3333-4333-8333-333333333333';
+    const inventory = skippedInventory([id], [{ id, state: 'Active', isOnDedicatedCapacity: false }]);
+    fireEvent.change(screen.getByLabelText(/^Workspace inventory/), { target: { files: [jsonFile('workspace_inventory.json', inventory)] } });
+    expect(await screen.findByText(new RegExp(`Workspace ${id} was skipped: it is on Pro \\(shared\\) capacity`))).toBeVisible();
+    expect(screen.queryByText(/To see the exact reason/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
   });
 
   it('imports a FAR review, pre-fills answers from evidence and saves the evidence', async () => {

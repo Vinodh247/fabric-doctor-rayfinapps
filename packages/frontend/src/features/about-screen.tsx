@@ -359,6 +359,12 @@ bash scripts/bash/01_collect.sh && bash scripts/bash/02_analyze.sh`,
 .\scripts\powershell\02_analyze.ps1`,
 };
 
+/** Prints why FAR skipped a workspace, from the collected inventory. */
+const EXCLUDED_COMMANDS: Record<Shell, string> = {
+  unix: `python -c "import json; d = json.load(open('output/far/contoso/raw/workspace_inventory.json', encoding='utf-8')); print([w for w in d['excludedWorkspaces'] if w['id'].lower() == '<workspace-id>'.lower()])"`,
+  windows: String.raw`(Get-Content output\far\contoso\raw\workspace_inventory.json -Raw | ConvertFrom-Json).excludedWorkspaces | Where-Object id -eq '<workspace-id>'`,
+};
+
 function LocalModeSteps() {
   const [shell, setShell] = useState<Shell>('unix');
   const label = SHELLS.find((s) => s.id === shell)!.label;
@@ -403,7 +409,10 @@ function LocalModeSteps() {
             it, use workspace <Strong>Admin</Strong> on the workspaces to review: Admin is needed for the Git check, and Member or
             higher to read semantic model, pipeline and notebook definitions (Viewer is not enough).
           </li>
-          <li>The IDs of the workspaces to review, and which of them are production.</li>
+          <li>
+            The IDs of the workspaces to review, and which of them are production. Each must be on a{' '}
+            <Strong>Fabric, Premium or Trial capacity</Strong>: FAR skips Pro (shared) and Premium Per User workspaces.
+          </li>
         </Bullets>
       </div>
 
@@ -424,7 +433,7 @@ function LocalModeSteps() {
           </li>
           <li>
             <Code>WORKSPACE_IDS</Code>: comma-separated workspace IDs. Start with one or two. Leaving it empty reviews every
-            workspace you can see.
+            workspace you can see. Keep a single <Code>WORKSPACE_IDS</Code> line in the file.
           </li>
           <li>
             <Code>OUTPUT_DIR</Code>: a folder per engagement, for example <Code>output/far/contoso</Code>.
@@ -440,6 +449,10 @@ function LocalModeSteps() {
           <Strong>Without this, FAR skips its production checks</Strong> (source control, deployment, labels, endorsement, OneLake
           roles) and Fabric Doctor can pre-fill much less.
         </p>
+        <p className="text-300 leading-300 text-muted-foreground">
+          <Code>production_capacity_ids</Code> declares every reviewed workspace on that capacity instead. It has no effect on a
+          workspace that is on another capacity, and a workspace listed by ID always takes priority.
+        </p>
       </div>
 
       <CodeBlock label={`4. Sign in and run (${label})`}>{RUN_COMMANDS[shell]}</CodeBlock>
@@ -449,7 +462,37 @@ function LocalModeSteps() {
         </p>
       )}
 
-      <CodeBlock label="5. Optional: FAR's own readable report (any operating system)">{`python -m reports.render_report --findings output/far/contoso/findings.json --out output/far/contoso/report.md --raw-dir output/far/contoso/raw`}</CodeBlock>
+      <div className="flex flex-col gap-200">
+        <h3 className="text-400 leading-400 font-semibold">5. Check before you import</h3>
+        <p className="text-300 leading-300">
+          In the output of the collect script, find <Code>Workspace inventory: N workspace(s) in review scope</Code>.{' '}
+          <Strong>N should match the number of workspaces you listed.</Strong> If it is 0, stop: the scripts still finish without
+          an error, but the review is empty and Fabric Doctor will refuse it.
+        </p>
+        <p className="text-300 leading-300">
+          Import both files and Fabric Doctor names each skipped workspace, the reason and the fix. To check without importing, run
+          the command below with your <Code>OUTPUT_DIR</Code> and workspace ID:
+        </p>
+        <Bullets>
+          <li>
+            <Code>isOnDedicatedCapacity</Code> is false: the workspace is on Pro (shared) capacity.
+          </li>
+          <li>
+            <Code>capacitySku</Code> is <Code>PP3</Code>, or <Code>isOnPremiumPerUserCapacity</Code> is true: it is on Premium Per
+            User.
+          </li>
+          <li>
+            <Code>state</Code> is not Active: it is deleted or inactive.
+          </li>
+          <li>Nothing is returned: check the workspace ID and that you signed in to the right tenant.</li>
+        </Bullets>
+        <p className="text-300 leading-300">
+          Move the workspace to a Fabric or Premium capacity, or choose another one, then run both scripts again.
+        </p>
+      </div>
+      <CodeBlock label={`Why was a workspace skipped? (${label})`}>{EXCLUDED_COMMANDS[shell]}</CodeBlock>
+
+      <CodeBlock label="6. Optional: FAR's own readable report (any operating system)">{`python -m reports.render_report --findings output/far/contoso/findings.json --out output/far/contoso/report.md --raw-dir output/far/contoso/raw`}</CodeBlock>
       <p className="text-300 leading-300 text-muted-foreground">
         Replace <Code>output/far/contoso</Code> with your <Code>OUTPUT_DIR</Code>. Open <Code>report.md</Code> in any Markdown
         viewer. Fabric Doctor does not need it.
@@ -527,7 +570,9 @@ function FabricModeSteps() {
               <>
                 Open <Strong>Fabric Arch Review Pipeline</Strong> and select <Strong>Run</Strong>. Set <Code>WORKSPACE_IDS</Code>{' '}
                 to one or two workspace IDs to start; <Strong>leaving it blank reviews every workspace the identity can see</Strong>.
-                Wait for Collect, Analyze, Report and Gold to finish. FAR&apos;s own results are then in the{' '}
+                Each workspace must be on a Fabric, Premium or Trial capacity, and cannot be the one FAR is installed in. Wait for
+                Collect, Analyze, Report and Gold to finish, and check that the Collect output does not say{' '}
+                <Code>0 workspace(s) in review scope</Code>. FAR&apos;s own results are then in the{' '}
                 <Strong>Fabric Arch Review - Governance</Strong> Power BI report and in <Code>report.md</Code> in the run folder.
               </>
             ),
@@ -794,6 +839,10 @@ function FarExplainedSection() {
             <li>
               <Strong>Pick one or two workspaces</Strong> for the first run and copy their IDs. A workspace ID is the GUID after{' '}
               <Code>/groups/</Code> in its address in the Fabric portal.
+            </li>
+            <li>
+              <Strong>Check their capacity</Strong> in each workspace&apos;s settings, under the license or workspace type. FAR
+              reviews workspaces on Fabric, Premium or Trial capacity and skips Pro (shared) and Premium Per User ones.
             </li>
             <li>
               <Strong>Decide which are production.</Strong> You will declare this in FAR&apos;s configuration.
@@ -1271,14 +1320,14 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
                   body: (
                     <>
                       On the home page choose <Strong>Import FAR review</Strong>. Add <Code>findings.json</Code> (required) and{' '}
-                      <Code>workspace_inventory.json</Code> (optional, recommended: it shows whether groups are used and which
-                      questions do not apply). Files are read in your browser.
+                      <Code>workspace_inventory.json</Code> (optional, recommended: it shows whether groups are used, which
+                      questions do not apply, and exactly why FAR skipped a workspace). Both must come from the same run. Files are read in your browser.
                     </>
                   ),
                 },
                 {
                   title: 'Check the review summary',
-                  body: 'Confirm the review date, the workspaces, which are declared production, and any paused capacities. If production was not declared or a capacity was paused, fix that and rerun FAR for a fuller result.',
+                  body: 'Confirm the review date, the workspaces, which are declared production, and any warnings about paused capacities or workspaces FAR did not cover. If production was not declared or a capacity was paused, fix that and rerun FAR for a fuller result.',
                 },
                 {
                   title: 'Confirm the scope',
@@ -1644,6 +1693,10 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
               <li>
                 <Strong>Permissions shape coverage.</Strong> Tenant settings need Fabric Administrator; Git status needs workspace
                 Admin; definitions need Member or higher. Missing roles show as not assessed.
+              </li>
+              <li>
+                <Strong>Pro (shared) and Premium Per User workspaces are not reviewed.</Strong> FAR skips them, and a review with no
+                workspaces left cannot be imported.
               </li>
               <li>
                 <Strong>Paused capacities</Strong> hide item contents: models, pipelines and notebooks there cannot be checked.

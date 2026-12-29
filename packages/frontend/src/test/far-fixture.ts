@@ -58,6 +58,33 @@ export function farFindings() {
   ];
 }
 
+/** What FAR writes when every requested workspace is excluded: one finding per rule, no workspaces. */
+export function emptyFarFindings(reason = 'No workspaces in complete review scope.') {
+  const evidence = { reason, workspace_id: null, workspace_name: null, policy_origins: [], declared_environment: 'unknown' };
+  return [
+    f('ARCH-001', 'control', 'not_applicable', evidence),
+    f('ARCH-020', 'coverage', 'info', evidence),
+    f('SEC-003', 'control', 'not_applicable', evidence),
+  ];
+}
+
+/** The inventory FAR writes when it skipped or never found the requested workspaces. Same run as the findings. */
+export function skippedInventory(requested: string[], excludedWorkspaces: Record<string, unknown>[] = [], extra: Record<string, unknown> = {}) {
+  return {
+    adminMode: true,
+    collectionComplete: true,
+    collectionErrors: [],
+    workspaces: [],
+    excludedWorkspaces,
+    _provenance: {
+      workspace_scope: requested.join(','),
+      configuration_sha256: 'def456',
+      configuration_captured_at_utc: '2026-12-13T16:05:58.620829+00:00',
+    },
+    ...extra,
+  };
+}
+
 export function farInventory() {
   const person = { displayName: 'Ada', emailAddress: 'ada@contoso.com', principalType: 'User', groupUserAccessRight: 'Admin' };
   return {

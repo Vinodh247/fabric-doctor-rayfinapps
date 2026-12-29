@@ -10,6 +10,8 @@
  * (docs/far-integration-mapping.md, section 6).
  */
 
+import { explainFarReason, MODELS_UNREAD, NOTEBOOKS_UNREAD } from './far-reasons.js';
+import { explainFarScope, isFarInventory, isSameFarRun, type FarScopeReport } from './far-scope.js';
 import { QUESTIONS } from './questions.js';
 import { NOT_APPLICABLE, type AnswerScore } from './types.js';
 import type { AssessmentScope, ScopeEnvironment } from './scope.js';
@@ -67,10 +69,19 @@ export interface FarReview {
 /** FAR profiles whose field semantics this mapping was validated against. */
 export const SUPPORTED_FAR_PROFILES = ['far-architecture-v1'] as const;
 
+/**
+ * `no-workspaces`: FAR ran but every requested workspace was missing or excluded, so nothing was reviewed.
+ * `listing-failed`: FAR could not list the tenant's workspaces.
+ */
+export type FarImportErrorCode = 'invalid' | 'no-workspaces' | 'listing-failed';
+
 export class FarImportError extends Error {
-  constructor(message: string) {
+  readonly code: FarImportErrorCode;
+
+  constructor(message: string, code: FarImportErrorCode = 'invalid') {
     super(message);
     this.name = 'FarImportError';
+    this.code = code;
   }
 }
 
@@ -169,6 +180,17 @@ export function parseFarFindings(json: unknown): FarReview {
     if (ws.name === ws.id && str(finding.evidence.workspace_name)) ws.name = str(finding.evidence.workspace_name);
   }
 
+  // FAR completes normally and still writes one finding per rule when no workspace is in scope.
+  if (workspaces.size === 0) {
+    if (valid.some((f) => f.evidence.reason === 'Workspace discovery evidence is unavailable.')) {
+      throw new FarImportError(
+        'FAR could not list the workspaces in this tenant, so this review has no evidence to import. Check the errors in the collect step, then rerun FAR.',
+        'listing-failed',
+      );
+    }
+    throw new FarImportError('FAR reviewed 0 workspaces, so this review has no evidence to import.', 'no-workspaces');
+  }
+
   return {
     profileId,
     profileSha256: valid[0].profile_sha256,
@@ -209,8 +231,43 @@ export function parseFarInventory(json: unknown, review: FarReview): FarInventor
     }
     workspaces[str(raw.id)] = { itemTypes, users, groups, apps };
   }
-  if (Object.keys(workspaces).length !== inScope.size) complete = false;
+  // An empty inventory proves nothing about the estate, so it never counts as complete.
+  if (inScope.size === 0 || Object.keys(workspaces).length !== inScope.size) complete = false;
   return { complete, workspaces };
+}
+
+/** The result of reading the uploaded files: a usable review or an error, plus what FAR did and did not cover. */
+export type FarReadResult =
+  | { review: FarReview; error?: undefined; scope?: FarScopeReport }
+  | { review?: undefined; error: FarImportError; scope?: FarScopeReport };
+
+/** Reads both files together, so that problems with one can be explained by the other. */
+export function readFarReview(findings: unknown, inventory?: unknown): FarReadResult {
+  const fail = (message: string): FarReadResult => ({ error: new FarImportError(message) });
+  let review: FarReview | undefined;
+  let error: FarImportError | undefined;
+  try {
+    review = parseFarFindings(findings);
+  } catch (cause) {
+    error = cause instanceof FarImportError ? cause : new FarImportError('These files could not be read as a FAR review.');
+    if (error.code === 'invalid') return { error };
+  }
+
+  let scope: FarScopeReport | undefined;
+  if (inventory !== undefined) {
+    if (!isFarInventory(inventory)) {
+      return fail('This is not a FAR workspace inventory. Choose raw/workspace_inventory.json from the FAR output folder.');
+    }
+    if (!isSameFarRun(findings, inventory)) {
+      return fail(
+        'These two files come from different FAR runs. Choose findings.json and raw/workspace_inventory.json from the same output folder. If you reran collect, run analyze again too.',
+      );
+    }
+    scope = explainFarScope(inventory, review?.workspaces.map((w) => w.id));
+  }
+  if (!review) return { error: error!, scope };
+  if (inventory !== undefined && !scope?.listingError) review.inventory = parseFarInventory(inventory, review);
+  return { review, scope };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -289,9 +346,24 @@ function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+function pausedWorkspaceIds(review: FarReview): Set<string> {
+  const paused = new Set(review.capacities.filter((c) => PAUSED_STATES.includes(c.state)).map((c) => c.id));
+  return new Set(review.workspaces.filter((w) => w.capacityId && paused.has(w.capacityId)).map((w) => w.id));
+}
+
+/** The reason codes of a finding FAR could not assess. Empty when the finding is not a gap in evidence. */
+function gapCodes(f: FarFinding): string[] {
+  const e = f.evidence;
+  const codes = [str(e.reason_code), ...(Array.isArray(e.reason_codes) ? e.reason_codes.map(str) : [])].filter(Boolean);
+  if (f.rule_id === 'SEC-026' && (num(e.unverified_count) ?? 0) > 0) return codes.length > 0 ? codes : [MODELS_UNREAD];
+  if (e.heuristic === true && e.coverage_status === 'partial') return codes.length > 0 ? codes : [NOTEBOOKS_UNREAD];
+  return UNASSESSED.includes(f.status) ? (codes.length > 0 ? codes : ['']) : [];
+}
+
 class Mapper {
   private readonly byRule = new Map<string, FarFinding[]>();
   private readonly names = new Map<string, string>();
+  private readonly paused: Set<string>;
   readonly evidence: Record<string, QuestionEvidence> = {};
 
   constructor(review: FarReview) {
@@ -301,6 +373,7 @@ class Mapper {
       this.byRule.set(finding.rule_id, list);
     }
     for (const ws of review.workspaces) this.names.set(ws.id, ws.name);
+    this.paused = pausedWorkspaceIds(review);
   }
 
   /** Findings for a rule that were in scope (not "not applicable"). */
@@ -324,23 +397,33 @@ class Mapper {
     };
   }
 
-  /** What FAR could not judge, grouped: undeclared requirements, then unreadable evidence per workspace. */
+  /** What FAR could not judge and why: undeclared requirements first, then unreadable evidence per workspace. */
   gapsOf(findings: FarFinding[]): string[] {
     const undeclared = new Set<string>();
+    const noEnvironment = new Set<string>();
     const unread = new Map<string, Set<string>>();
     for (const f of findings) {
       if (farFlag(f) !== null) continue;
-      const reasons = [str(f.evidence.reason_code), ...(Array.isArray(f.evidence.reason_codes) ? f.evidence.reason_codes.map(str) : [])];
-      if (reasons.includes('policy_undeclared') || reasons.includes('environment_undeclared')) {
-        undeclared.add(f.rule_id);
-      } else {
-        const where = this.source(f).workspace ?? 'Tenant';
-        unread.set(where, (unread.get(where) ?? new Set()).add(f.rule_id));
+      const codes = gapCodes(f);
+      if (codes.includes('policy_undeclared')) undeclared.add(f.rule_id);
+      else if (codes.includes('environment_undeclared')) noEnvironment.add(f.rule_id);
+      else {
+        for (const code of codes) {
+          const { what, fix } = explainFarReason(code, this.paused.has(str(f.evidence.workspace_id)));
+          const key = JSON.stringify([this.source(f).workspace ?? 'Tenant', what, fix]);
+          unread.set(key, (unread.get(key) ?? new Set()).add(f.rule_id));
+        }
       }
     }
     return [
       ...(undeclared.size > 0 ? [`Not declared in FAR, so not checked: ${[...undeclared].join(', ')}`] : []),
-      ...[...unread].map(([where, ids]) => `${where}: ${[...ids].join(', ')} could not be read`),
+      ...(noEnvironment.size > 0
+        ? [`Not checked because the workspace is not declared as production or non-production in FAR: ${[...noEnvironment].join(', ')}`]
+        : []),
+      ...[...unread].map(([key, ids]) => {
+        const [where, what, fix] = JSON.parse(key) as [string, string, string];
+        return `${where}: ${what} (${[...ids].join(', ')}). ${fix}`;
+      }),
     ];
   }
 
@@ -734,7 +817,7 @@ export function mapFarReview(review: FarReview): FarMapping {
   }
 
   const scored = review.findings.filter((f) => f.rule_kind === 'control');
-  const paused = new Set(review.capacities.filter((c) => PAUSED_STATES.includes(c.state)).map((c) => c.id));
+  const paused = pausedWorkspaceIds(review);
   return {
     evidence: m.evidence,
     scope: scopeFrom(review),
@@ -743,7 +826,7 @@ export function mapFarReview(review: FarReview): FarMapping {
       fail: scored.filter((f) => f.status === 'fail').length,
       notAssessed: scored.filter((f) => UNASSESSED.includes(f.status)).length,
     },
-    pausedWorkspaces: review.workspaces.filter((w) => w.capacityId && paused.has(w.capacityId)).map((w) => w.name),
+    pausedWorkspaces: review.workspaces.filter((w) => paused.has(w.id)).map((w) => w.name),
   };
 }
 

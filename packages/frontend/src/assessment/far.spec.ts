@@ -10,7 +10,7 @@ import {
 } from '@rayfin-app/shared';
 import { describe, expect, it } from 'vitest';
 
-import { farFindings, farInventory } from '@/test/far-fixture';
+import { emptyFarFindings, farFindings, farInventory } from '@/test/far-fixture';
 
 function review(withInventory = false) {
   const r = parseFarFindings(farFindings());
@@ -36,6 +36,11 @@ describe('parseFarFindings', () => {
     const other = farFindings().map((x) => ({ ...x, profile_id: 'far-architecture-v9' }));
     expect(() => parseFarFindings(other)).toThrow(/supports far-architecture-v1/);
   });
+
+  it('rejects a review that covered no workspaces', () => {
+    expect(() => parseFarFindings(emptyFarFindings())).toThrow(expect.objectContaining({ code: 'no-workspaces' }));
+    expect(() => parseFarFindings(emptyFarFindings('Workspace discovery evidence is unavailable.'))).toThrow(/could not list the workspaces/);
+  });
 });
 
 describe('parseFarInventory', () => {
@@ -44,6 +49,13 @@ describe('parseFarInventory', () => {
     expect(JSON.stringify(r.inventory)).not.toMatch(/Ada|contoso/);
     expect(Object.values(r.inventory!.workspaces)[0]).toEqual({ itemTypes: { Lakehouse: 1, SemanticModel: 1 }, users: 1, groups: 0, apps: 0 });
     expect(r.inventory!.complete).toBe(true);
+  });
+
+  it('never infers "not applicable" from an inventory with no workspaces', () => {
+    const r = { ...review(), findings: [], workspaces: [], capacities: [] };
+    const inventory = parseFarInventory({ collectionComplete: true, workspaces: [] }, r);
+    expect(inventory.complete).toBe(false);
+    expect(mapFarReview({ ...r, inventory }).evidence).toEqual({});
   });
 });
 
@@ -68,7 +80,9 @@ describe('mapFarReview', () => {
 
     expect(evidence['platform-capacity']).toMatchObject({ kind: 'verified', suggested: 0, max: 0 });
     expect(evidence['security-data-level']).toMatchObject({ kind: 'verified', suggested: 0, max: 1 });
-    expect(evidence['security-data-level'].gaps.join(' ')).toMatch(/Sales-Dev: SEC-026 could not be read/);
+    expect(evidence['security-data-level'].gaps.join(' ')).toMatch(
+      /Sales-Dev: one or more semantic model definitions could not be read \(SEC-026\)\. Its capacity is paused/,
+    );
     expect(evidence['governance-classification']).toMatchObject({ kind: 'verified', suggested: 0 });
     expect(evidence['governance-ownership']).toMatchObject({ kind: 'bounded', max: 2 });
     expect(evidence['governance-tenant-settings']).toMatchObject({ kind: 'bounded', max: 2 });

@@ -2,13 +2,14 @@ import {
   FarImportError,
   QUESTIONS,
   mapFarReview,
-  parseFarFindings,
-  parseFarInventory,
+  readFarReview,
   type FarMapping,
+  type FarReadResult,
   type FarReview,
+  type FarScopeReport,
 } from '@rayfin-app/shared';
 import { ArrowLeft, ArrowRight, CircleAlert, FileJson, PauseCircle, ScanSearch, ShieldCheck } from 'lucide-react';
-import { useId, useRef, useState, type ChangeEvent } from 'react';
+import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -44,17 +45,14 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
   const [findings, setFindings] = useState<Loaded>({ status: 'empty' });
   const [inventory, setInventory] = useState<Loaded>({ status: 'empty' });
 
-  let preview: FarImport | null = null;
-  let previewError: string | null = null;
-  if (findings.status === 'ready') {
-    try {
-      const review = parseFarFindings(findings.value);
-      if (inventory.status === 'ready') review.inventory = parseFarInventory(inventory.value, review);
-      preview = { review, mapping: mapFarReview(review) };
-    } catch (error) {
-      previewError = error instanceof FarImportError ? error.message : 'These files could not be read as a FAR review.';
-    }
-  }
+  const result = useMemo<FarReadResult | null>(
+    () => (findings.status === 'ready' ? readFarReview(findings.value, inventory.status === 'ready' ? inventory.value : undefined) : null),
+    [findings, inventory],
+  );
+  const preview = useMemo<FarImport | null>(
+    () => (result?.review ? { review: result.review, mapping: mapFarReview(result.review) } : null),
+    [result],
+  );
 
   async function load(event: ChangeEvent<HTMLInputElement>, set: (loaded: Loaded) => void) {
     const file = event.target.files?.[0];
@@ -101,7 +99,7 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
         />
         <FilePicker
           label="Workspace inventory"
-          fileHint="raw/workspace_inventory.json. Adds item counts and whether groups are used. Names and emails are counted, never kept."
+          fileHint="raw/workspace_inventory.json. Adds item counts, whether groups are used, and why any workspace was skipped. Names and emails are counted, never kept."
           loaded={inventory}
           onChange={(e) => void load(e, setInventory)}
         />
@@ -113,14 +111,17 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
         account.
       </p>
 
-      {previewError && (
-        <p role="alert" className="flex items-start gap-200 rounded-xl border border-band-critical/40 bg-card px-400 py-300 text-300 leading-300">
+      {result?.error && (
+        <div role="alert" className="flex items-start gap-200 rounded-xl border border-band-critical/40 bg-card px-400 py-300 text-300 leading-300">
           <CircleAlert aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-band-critical" />
-          {previewError}
-        </p>
+          <div className="flex min-w-0 flex-col gap-200">
+            <p className={cn(result.error.code !== 'invalid' && 'font-semibold')}>{result.error.message}</p>
+            {result.error.code !== 'invalid' && <EmptyReviewHelp scope={result.scope} noWorkspaces={result.error.code === 'no-workspaces'} />}
+          </div>
+        </div>
       )}
 
-      {preview && <ImportSummary imported={preview} />}
+      {preview && <ImportSummary imported={preview} scope={result?.scope} />}
 
       <footer className="flex flex-wrap items-center justify-between gap-300 border-t border-border pt-600">
         <Button variant="secondary" onClick={onBack}>
@@ -133,6 +134,35 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
         </Button>
       </footer>
     </div>
+  );
+}
+
+/** Says exactly why nothing was reviewed when the inventory is there, and asks for it when it is not. */
+function EmptyReviewHelp({ scope, noWorkspaces }: { scope?: FarScopeReport; noWorkspaces: boolean }) {
+  if (scope?.listingError) return <p>{scope.listingError}</p>;
+  if (scope && scope.issues.length > 0) {
+    return (
+      <>
+        <ScopeIssues scope={scope} />
+        <p className="text-muted-foreground">Then rerun FAR&apos;s collect and analyze steps, and import the new files.</p>
+      </>
+    );
+  }
+  return (
+    <>
+      {!scope && (
+        <p>
+          <strong>To see the exact reason, add workspace_inventory.json</strong> from the raw folder of the same run. findings.json
+          does not record it.
+        </p>
+      )}
+      {noWorkspaces && (
+        <p>
+          FAR skips workspaces on Pro (shared) or Premium Per User capacity, deleted or inactive workspaces, and the built-in admin
+          and Capacity Metrics workspaces. A wrong ID in WORKSPACE_IDS has the same effect.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -173,7 +203,17 @@ function FilePicker({
   );
 }
 
-function ImportSummary({ imported }: { imported: FarImport }) {
+function ScopeIssues({ scope }: { scope: FarScopeReport }) {
+  return (
+    <ul className="flex list-disc flex-col gap-100 pl-500 wrap-anywhere">
+      {scope.issues.map((issue) => (
+        <li key={issue.message}>{issue.message}</li>
+      ))}
+    </ul>
+  );
+}
+
+function ImportSummary({ imported, scope }: { imported: FarImport; scope?: FarScopeReport }) {
   const { review, mapping } = imported;
   const evidence = Object.values(mapping.evidence);
   const verified = evidence.filter((e) => e.kind === 'verified').length;
@@ -247,6 +287,21 @@ function ImportSummary({ imported }: { imported: FarImport }) {
         </table>
       </div>
 
+      {scope && (scope.listingError || scope.issues.length > 0) && (
+        <div className="flex items-start gap-200 rounded-xl bg-band-attention/10 px-400 py-300 text-300 leading-300">
+          <CircleAlert aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-band-attention" />
+          <div className="flex min-w-0 flex-col gap-200">
+            {scope.listingError ? (
+              <p>{scope.listingError} The review is imported without item and access counts.</p>
+            ) : (
+              <>
+                <p className="font-semibold">FAR did not fully cover the workspaces you asked for</p>
+                <ScopeIssues scope={scope} />
+              </>
+            )}
+          </div>
+        </div>
+      )}
       {mapping.pausedWorkspaces.length > 0 && (
         <p className="flex items-start gap-200 rounded-xl bg-band-attention/10 px-400 py-300 text-300 leading-300">
           <PauseCircle aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-band-attention" />
