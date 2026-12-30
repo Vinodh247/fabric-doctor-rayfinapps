@@ -50,7 +50,11 @@ export function buildShareSummary(
 
   let overall = `Overall: ${result.overallScore}/${result.maximumScore}, ${result.overallStatus}`;
   if (result.ratingCapped) {
-    overall += ` (score alone rates ${result.numericStatus}; capped by ${plural(result.criticalCount, 'critical finding')})`;
+    overall += ` (score alone rates ${result.numericStatus}; capped by ${
+      result.criticalCount > 0
+        ? plural(result.criticalCount, 'critical finding')
+        : plural(result.unverifiedFoundationalCount, 'unverified foundational question')
+    })`;
   }
   lines.push(overall);
   lines.push(

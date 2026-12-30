@@ -33,6 +33,13 @@ export const CRITICAL_OVERRIDES: readonly { minimumCriticalFindings: number; cap
   { minimumCriticalFindings: 1, cap: 'Needs Attention' },
 ];
 
+/**
+ * Best rating possible while a foundational question (one that could raise a critical finding) is
+ * answered "Not sure". Same as the cap for one or two critical findings. It does not get stricter with
+ * more unverified answers, because an unknown is not a confirmed gap.
+ */
+export const UNVERIFIED_CAP: HealthStatus = 'Needs Attention';
+
 export const STATUS_RANK: Record<HealthStatus, number> = {
   Critical: 0,
   'High Risk': 1,
@@ -61,6 +68,12 @@ export function applyCriticalOverride(status: HealthStatus, criticalCount: numbe
     return status;
   }
   return STATUS_RANK[rule.cap] < STATUS_RANK[status] ? rule.cap : status;
+}
+
+/** Applies both caps: critical findings, then foundational questions that are not verified. */
+export function capStatus(status: HealthStatus, criticalCount: number, unverifiedFoundationalCount: number): HealthStatus {
+  const capped = applyCriticalOverride(status, criticalCount);
+  return unverifiedFoundationalCount > 0 && STATUS_RANK[UNVERIFIED_CAP] < STATUS_RANK[capped] ? UNVERIFIED_CAP : capped;
 }
 
 /** Severity raised by an answer to a question. */
@@ -164,7 +177,8 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
     const categoryFindings = findings.filter((f) => f.category === category.id);
     const criticalCount = countBySeverity(categoryFindings, 'critical');
     const numericStatus = statusForScore(score, category.maximumScore);
-    const status = applyCriticalOverride(numericStatus, criticalCount);
+    const unverifiedFoundationalCount = questions.filter((q) => q.zeroIsCritical && complete[q.id] === NOT_SURE).length;
+    const status = capStatus(numericStatus, criticalCount, unverifiedFoundationalCount);
 
     return {
       category: category.id,
@@ -180,6 +194,7 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
       healthyCount: countBySeverity(categoryFindings, 'healthy'),
       notApplicableCount: questions.filter((q) => complete[q.id] === NOT_APPLICABLE).length,
       notSureCount: questions.filter((q) => complete[q.id] === NOT_SURE).length,
+      unverifiedFoundationalCount,
       assessed,
     };
   });
@@ -191,7 +206,8 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
   const overallScore = Math.round((earnedScore / assessedMaximum) * maximumScore);
   const criticalCount = countBySeverity(findings, 'critical');
   const numericStatus = statusForScore(overallScore, maximumScore);
-  const overallStatus = applyCriticalOverride(numericStatus, criticalCount);
+  const unverifiedFoundationalCount = categories.reduce((sum, c) => sum + c.unverifiedFoundationalCount, 0);
+  const overallStatus = capStatus(numericStatus, criticalCount, unverifiedFoundationalCount);
 
   const sortedFindings = [...findings].sort(
     (a, b) =>
@@ -215,6 +231,7 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
     notSure: QUESTIONS.filter((q) => complete[q.id] === NOT_SURE)
       .sort((a, b) => Number(b.zeroIsCritical) - Number(a.zeroIsCritical))
       .map((q) => q.id),
+    unverifiedFoundationalCount,
     answers: complete,
   };
 }

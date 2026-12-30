@@ -77,7 +77,8 @@ export interface BandPath {
  *
  * Greedy: each step picks the single fix that improves the rating most, then
  * removes the most critical findings, then adds the most points, preferring lower
- * effort. Returns null when the rating is already Excellent.
+ * effort. Returns null when the rating is already Excellent, or when
+ * no fix can lift it because a foundational question is not verified.
  */
 export function pathToNextBand(result: AssessmentEvaluation): BandPath | null {
   const startRank = STATUS_RANK[result.overallStatus];

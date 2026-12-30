@@ -131,6 +131,10 @@ describe('App', () => {
     const panel = screen.getByRole('region', { name: 'Not verified (8)' });
     expect(within(panel).getByText('How is workspace access granted?')).toBeVisible();
     expect(screen.getByRole('meter', { name: 'Security score' })).toHaveAttribute('aria-valuetext', 'Not verified');
+    expect(screen.getByText(/unverified foundational questions cap/)).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'What-if' }));
+    expect(screen.getByText(/Fixes alone cannot lift this rating/)).toBeVisible();
+    expect(screen.queryByText(/already rated/)).toBeNull();
   });
 
   it('does not score an assessment answered only with "Not sure"', async () => {

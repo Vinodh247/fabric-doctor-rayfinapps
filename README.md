@@ -10,7 +10,7 @@ Fabric Doctor is a Microsoft Fabric App built with Rayfin. It assesses 18 practi
 - plans the fixes as a 30/60/90-day roadmap with an impact × effort matrix
 - simulates what-if changes and shows the fewest fixes needed to reach the next rating band
 - adapts to your estate: questions that don't apply can be marked not applicable
-- reduces bias in self-reported answers: ratings are hidden and options are in mixed order while you answer, and **Not sure** is left out of the score and listed as something to verify
+- reduces bias in self-reported answers: ratings are hidden and options are in mixed order while you answer, and **Not sure** is left out of the score and listed as something to verify. On a foundational question it also keeps the rating at Needs Attention or lower
 - records what each assessment covers (organisation, tenant, workspaces, capacity, environment)
 - saves each assessment to your account so you can track progress over time
 

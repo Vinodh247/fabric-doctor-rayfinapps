@@ -179,8 +179,10 @@ function Overview({
           {result.ratingCapped && (
             <p className="rounded-lg border border-band-critical/30 bg-band-critical/8 px-400 py-300 text-300 leading-300">
               The score alone rates <strong className="font-semibold">{result.numericStatus}</strong>, but{' '}
-              {result.criticalCount === 1 ? '1 critical finding caps' : `${result.criticalCount} critical findings cap`} the rating at{' '}
-              <strong className="font-semibold">{result.overallStatus}</strong>.
+              {result.criticalCount > 0
+                ? `${result.criticalCount} critical ${result.criticalCount === 1 ? 'finding caps' : 'findings cap'}`
+                : `${result.unverifiedFoundationalCount} unverified foundational ${result.unverifiedFoundationalCount === 1 ? 'question caps' : 'questions cap'}`}{' '}
+              the rating at <strong className="font-semibold">{result.overallStatus}</strong>.
             </p>
           )}
           <dl className="grid grid-cols-3 gap-200 pt-200 md:gap-300">
@@ -298,14 +300,15 @@ function NotVerified({ questionIds }: { questionIds: string[] }) {
         Not verified ({questions.length})
       </h2>
       <p className="text-300 leading-300 text-muted-foreground">
-        You answered Not sure, so these are left out of the score. The real result could be better or worse. Find out, then use
+        You answered Not sure, so these are left out of the score. The real result could be better or worse.
+        The rating cannot go above Needs Attention while a foundational question is not verified. Find out, then use
         Review answers to update them.
       </p>
       <ul className="flex list-disc flex-col gap-100 pl-500 text-300 leading-300">
         {questions.map((q) => (
           <li key={q.id}>
             {q.prompt}
-            {q.zeroIsCritical && <span className="font-semibold text-band-critical"> Check first: could be a critical finding.</span>}
+            {q.zeroIsCritical && <span className="font-semibold text-band-critical"> Foundational, check first: could be a critical finding.</span>}
           </li>
         ))}
       </ul>
@@ -337,7 +340,7 @@ function CategoryRow({ category, index }: { category: CategoryEvaluation; index:
         {category.assessed && category.notSureCount > 0 && (
           <span className="text-200 leading-200 text-muted-foreground">{category.notSureCount} not verified</span>
         )}
-        {category.capped && <span className="text-200 leading-200 text-muted-foreground">capped by critical finding</span>}
+        {category.assessed && category.capped && <span className="text-200 leading-200 text-muted-foreground">capped by {category.criticalCount > 0 ? 'critical finding' : 'unverified answer'}</span>}
       </span>
       <span className="font-numeric text-400 leading-400 font-semibold tabular-nums">
         {category.assessed ? category.score : '–'}

@@ -33,6 +33,29 @@ describe('"Not sure" answers', () => {
     expect(result.maximumScore).toBe(100);
   });
 
+  it('cap the rating at Needs Attention while a foundational question is not verified', () => {
+    for (const q of QUESTIONS) {
+      const result = evaluateAssessment({ ...all(4), [q.id]: NOT_SURE });
+      expect(result.overallStatus).toBe(q.zeroIsCritical ? 'Needs Attention' : 'Excellent');
+      expect(result.ratingCapped).toBe(q.zeroIsCritical);
+      expect(result.categories.find((c) => c.category === q.category)?.capped).toBe(q.zeroIsCritical);
+    }
+  });
+
+  it('never rate better than admitting the worst answer to a foundational question', () => {
+    const rank = ['Critical', 'High Risk', 'Needs Attention', 'Healthy', 'Excellent'];
+    for (const q of QUESTIONS.filter((q) => q.zeroIsCritical)) {
+      const admitted = evaluateAssessment({ ...all(4), [q.id]: 0 }).overallStatus;
+      const unsure = evaluateAssessment({ ...all(4), [q.id]: NOT_SURE }).overallStatus;
+      expect(rank.indexOf(unsure)).toBeLessThanOrEqual(rank.indexOf(admitted));
+    }
+  });
+
+  it('do not raise a rating that is already lower, and leave no path past the cap', () => {
+    expect(evaluateAssessment({ ...all(0), 'security-workspace-access': NOT_SURE }).overallStatus).toBe('Critical');
+    expect(pathToNextBand(evaluateAssessment({ ...all(3), 'security-workspace-access': NOT_SURE }))).toBeNull();
+  });
+
   it('list foundational questions first', () => {
     const { notSure } = evaluateAssessment({ ...all(NOT_SURE), [QUESTIONS[0].id]: 3 });
     const critical = notSure.map((id) => QUESTIONS.find((q) => q.id === id)!.zeroIsCritical);

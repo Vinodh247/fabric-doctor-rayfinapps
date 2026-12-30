@@ -1187,10 +1187,10 @@ const GLOSSARY: { term: string; definition: ReactNode }[] = [
   { term: 'Not declared in FAR', definition: 'A FAR rule needs a requirement you set in FAR first, such as allowed roles. Until then it is skipped.' },
   { term: 'Declared production', definition: 'Workspaces you list as production in FAR. FAR never guesses from names, and its production checks run only on these.' },
   { term: 'Health score', definition: 'The overall score out of 100, the sum of six weighted category scores.' },
-  { term: 'Health band', definition: 'Excellent, Healthy, Needs Attention, High Risk or Critical, set by the score and capped by critical findings.' },
+  { term: 'Health band', definition: 'Excellent, Healthy, Needs Attention, High Risk or Critical, set by the score and capped by critical findings or unverified foundational questions.' },
   { term: 'Critical finding', definition: 'A 0 on one of six foundational questions. It caps the rating, however high the score.' },
   { term: 'Not applicable', definition: 'A question that does not apply to your estate. It is left out of the score.' },
-  { term: 'Not sure / Not verified', definition: 'You did not know the answer. It is left out of the score and listed as something to verify. Unlike Not applicable, the question still matters.' },
+  { term: 'Not sure / Not verified', definition: 'You did not know the answer. It is left out of the score and listed as something to verify. On one of the six foundational questions, it also keeps the rating at Needs Attention or lower.' },
   { term: 'Capacity', definition: 'The Fabric compute that workspaces run on, for example F64. Trial, Premium Per User and Embedded capacities are not suited to production.' },
   { term: 'Paused capacity', definition: 'A capacity that is switched off (FAR reports it as "Suspended"). Its workspaces are visible but item contents cannot be read.' },
   { term: 'RLS and OLS', definition: 'Row-level and object-level security in semantic models: who sees which rows, tables and columns.' },
@@ -1569,7 +1569,8 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
                 ))}
               </ul>
               <p className="text-300 leading-300 text-muted-foreground">
-                A high score cannot hide a foundational risk. The same rule applies to each category.
+                <Strong>Not sure</Strong> on any of these six questions also keeps the rating at Needs Attention or lower, because a
+                serious gap cannot be ruled out. A high score cannot hide a foundational risk. The same rule applies to each category.
               </p>
             </Card>
           </div>
@@ -1652,7 +1653,7 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
               </li>
               <li>
                 <Strong>Choose Not sure rather than guess.</Strong> It is left out of the score and listed in the results as something
-                to verify, foundational questions first.
+                to verify. On a foundational question it also keeps the rating at Needs Attention or lower until you find out.
               </li>
               <li>
                 <Strong>Answer for production.</Strong> If practice varies between teams, answer for the weakest team that runs

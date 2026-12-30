@@ -104,6 +104,12 @@ export function WhatIfPanel({ result }: { result: AssessmentEvaluation }) {
               {simulated.criticalCount} critical {simulated.criticalCount === 1 ? 'finding still caps' : 'findings still cap'} the rating.
             </p>
           )}
+          {simulated.criticalCount === 0 && simulated.unverifiedFoundationalCount > 0 && (
+            <p className="text-200 leading-200 text-muted-foreground">
+              {simulated.unverifiedFoundationalCount} unverified foundational{' '}
+              {simulated.unverifiedFoundationalCount === 1 ? 'question keeps' : 'questions keep'} the rating at Needs Attention or lower.
+            </p>
+          )}
         </section>
 
         <div className="flex min-w-0 flex-col gap-600">
@@ -140,6 +146,12 @@ export function WhatIfPanel({ result }: { result: AssessmentEvaluation }) {
                 Simulate this path
               </Button>
             </section>
+          ) : result.overallStatus !== 'Excellent' && result.unverifiedFoundationalCount > 0 ? (
+            <p className="rounded-2xl border border-border bg-card p-500 text-300 leading-300">
+              Fixes alone cannot lift this rating: {result.unverifiedFoundationalCount} foundational{' '}
+              {result.unverifiedFoundationalCount === 1 ? 'question is' : 'questions are'} not verified. Find out the answer, then
+              use Review answers. You can try possible answers below.
+            </p>
           ) : (
             <p className="rounded-2xl border border-border bg-card p-500 text-300 leading-300">
               Your estate is already rated <strong className="font-semibold">Excellent</strong>. Use the controls below to explore which answers matter most.

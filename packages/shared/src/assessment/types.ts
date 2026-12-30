@@ -125,9 +125,9 @@ export interface CategoryEvaluation {
   percentage: number;
   /** Band from the score alone. */
   numericStatus: HealthStatus;
-  /** Band after critical findings are applied. */
+  /** Band after the caps for critical findings and unverified foundational questions. */
   status: HealthStatus;
-  /** True when critical findings lowered `status` below `numericStatus`. */
+  /** True when a cap lowered `status` below `numericStatus`. Critical findings are the reason if there are any. */
   capped: boolean;
   criticalCount: number;
   warningCount: number;
@@ -136,6 +136,8 @@ export interface CategoryEvaluation {
   notApplicableCount: number;
   /** Questions in this category answered "Not sure". */
   notSureCount: number;
+  /** "Not sure" answers here to questions that could raise a critical finding. */
+  unverifiedFoundationalCount: number;
   /** False when no question here has a score. The category then has no meaningful score or status. */
   assessed: boolean;
 }
@@ -156,6 +158,8 @@ export interface AssessmentEvaluation {
   notApplicable: string[];
   /** Ids of questions answered "Not sure", foundational questions first, then in display order. */
   notSure: string[];
+  /** How many of `notSure` could raise a critical finding. Any caps the rating at "Needs Attention". */
+  unverifiedFoundationalCount: number;
   /** The complete, validated answers this result was scored from. */
   answers: Record<string, Answer>;
 }
