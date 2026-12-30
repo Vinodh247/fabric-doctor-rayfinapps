@@ -1190,6 +1190,7 @@ const GLOSSARY: { term: string; definition: ReactNode }[] = [
   { term: 'Health band', definition: 'Excellent, Healthy, Needs Attention, High Risk or Critical, set by the score and capped by critical findings.' },
   { term: 'Critical finding', definition: 'A 0 on one of six foundational questions. It caps the rating, however high the score.' },
   { term: 'Not applicable', definition: 'A question that does not apply to your estate. It is left out of the score.' },
+  { term: 'Not sure / Not verified', definition: 'You did not know the answer. It is left out of the score and listed as something to verify. Unlike Not applicable, the question still matters.' },
   { term: 'Capacity', definition: 'The Fabric compute that workspaces run on, for example F64. Trial, Premium Per User and Embedded capacities are not suited to production.' },
   { term: 'Paused capacity', definition: 'A capacity that is switched off (FAR reports it as "Suspended"). Its workspaces are visible but item contents cannot be read.' },
   { term: 'RLS and OLS', definition: 'Row-level and object-level security in semantic models: who sees which rows, tables and columns.' },
@@ -1512,7 +1513,9 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
               </ul>
               <p className="text-300 leading-300 text-muted-foreground">
                 0 to 2 creates a finding to fix. 3 or 4 is recorded as a healthy control. A few questions can be marked{' '}
-                <Strong>Not applicable</Strong>; they are left out and the category is scored on the questions that apply. Imported
+                <Strong>Not applicable</Strong>; they are left out and the category is scored on the questions that apply.{' '}
+                <Strong>Not sure</Strong> is left out too, but listed as not verified. A category with only Not sure answers gets no
+                score, and the overall score uses the other categories. Imported
                 evidence changes which answers are available, never how they are scored.
               </p>
             </Card>
@@ -1641,20 +1644,27 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
           <Card className="flex flex-col gap-400">
             <Bullets>
               <li>
-                <Strong>Describe what is true today,</Strong> not what is planned. A policy that exists only on paper is usually "Weak"
-                (1).
+                <Strong>Describe what is true today,</Strong> not what is planned. A policy that exists only on paper does not count.
+              </li>
+              <li>
+                <Strong>Ratings are hidden while you answer,</Strong> and options are in mixed order, so the wording of a rating does
+                not sway you. The results show how each answer was rated.
+              </li>
+              <li>
+                <Strong>Choose Not sure rather than guess.</Strong> It is left out of the score and listed in the results as something
+                to verify, foundational questions first.
               </li>
               <li>
                 <Strong>Answer for production.</Strong> If practice varies between teams, answer for the weakest team that runs
                 production workloads, or run one assessment per team.
               </li>
               <li>
-                <Strong>When torn between two options, choose the lower one.</Strong> An honest baseline produces more useful
+                <Strong>When torn between two options, choose the less advanced one.</Strong> An honest baseline produces more useful
                 recommendations.
               </li>
             </Bullets>
             <div className="flex flex-col gap-300 rounded-xl bg-muted p-400">
-              <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Example question</span>
+              <span className="text-200 leading-200 font-semibold tracking-wide text-muted-foreground uppercase">Example question, with the ratings the app hides while you answer</span>
               <p className="text-400 leading-400 font-semibold">{EXAMPLE_QUESTION.prompt}</p>
               <ul className="flex flex-col gap-200">
                 {EXAMPLE_QUESTION.options.map((option) => (
@@ -1671,7 +1681,7 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
               </ul>
               <p className="flex items-start gap-200 text-300 leading-300 text-muted-foreground">
                 <Lightbulb aria-hidden className="mt-100-nudge icon-size-200 shrink-0 text-brand-foreground" />
-                If roles are assigned to individuals but are mostly least-privilege, choose 2, even if you plan to move to groups next
+                If roles are assigned to individuals but are mostly least-privilege, choose &quot;{EXAMPLE_QUESTION.options[2].label}&quot;, even if you plan to move to groups next
                 quarter.
               </p>
             </div>

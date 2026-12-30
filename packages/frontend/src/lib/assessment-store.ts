@@ -2,6 +2,7 @@ import {
   ANSWER_SCORES,
   EMPTY_SCOPE,
   NOT_APPLICABLE,
+  NOT_SURE,
   QUESTIONS,
   evaluateAssessment,
   isEvidenceKind,
@@ -78,6 +79,11 @@ export const PAGE_SIZE = 10;
 /** Stored `answerScore` for a question marked not applicable. */
 export const NOT_APPLICABLE_SCORE = -1;
 export const NOT_APPLICABLE_SEVERITY = 'not-applicable';
+/** Stored `answerScore` for a question answered "Not sure". */
+export const NOT_SURE_SCORE = -2;
+export const NOT_SURE_SEVERITY = 'not-sure';
+/** Stored status of a category in which no answer could be scored. */
+export const NOT_VERIFIED_STATUS = 'Not verified';
 const WRITE_CONCURRENCY = 6;
 
 export interface AssessmentRows {
@@ -128,7 +134,7 @@ export function buildAssessmentRows(
       category: category.category,
       score: category.score,
       maximumScore: category.maximumScore,
-      status: category.status,
+      status: category.assessed ? category.status : NOT_VERIFIED_STATUS,
       owner_id: owner.id,
     })),
     findings: [
@@ -155,6 +161,20 @@ export function buildAssessmentRows(
         ...evidenceFor(q.id),
         owner_id: owner.id,
       })),
+      // "Not sure" answers are stored the same way.
+      ...QUESTIONS.filter((q) => result.notSure.includes(q.id)).map((q) => ({
+        id: newId(),
+        assessmentId,
+        questionId: q.id,
+        answerScore: NOT_SURE_SCORE,
+        category: q.category,
+        severity: NOT_SURE_SEVERITY,
+        title: `Not verified: ${q.control.title}`.slice(0, 200),
+        description: q.prompt,
+        recommendation: '',
+        ...evidenceFor(q.id),
+        owner_id: owner.id,
+      })),
     ],
   };
 }
@@ -167,6 +187,8 @@ export function answersFromFindings(rows: Pick<FindingRecord, 'questionId' | 'an
       answers[row.questionId] = row.answerScore as AnswerScore;
     } else if (row.answerScore === NOT_APPLICABLE_SCORE) {
       answers[row.questionId] = NOT_APPLICABLE;
+    } else if (row.answerScore === NOT_SURE_SCORE) {
+      answers[row.questionId] = NOT_SURE;
     }
   }
   return answers;

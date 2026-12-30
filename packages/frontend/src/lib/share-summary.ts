@@ -1,4 +1,5 @@
 import {
+  QUESTIONS,
   environmentLabel,
   isScopeEmpty,
   type AssessmentEvaluation,
@@ -55,11 +56,18 @@ export function buildShareSummary(
   lines.push(
     `Findings: ${result.criticalCount} critical, ${plural(result.warningCount, 'warning')}, ${plural(result.healthyCount, 'healthy control')}`,
   );
+  if (result.notSure.length > 0) {
+    lines.push(`Not verified: ${result.notSure.length} of ${QUESTIONS.length} questions answered "Not sure" and left out of the score`);
+  }
   lines.push('');
 
   lines.push('Category scores');
   for (const category of result.categories) {
-    lines.push(`- ${category.name}: ${category.score}/${category.maximumScore} (${category.status})`);
+    lines.push(
+      category.assessed
+        ? `- ${category.name}: ${category.score}/${category.maximumScore} (${category.status})`
+        : `- ${category.name}: not verified, not scored`,
+    );
   }
 
   const issues = result.findings.filter((f) => f.severity !== 'healthy').slice(0, topCount);
@@ -73,6 +81,14 @@ export function buildShareSummary(
         lines.push(`   Docs: ${finding.references[0].url}`);
       }
     });
+  }
+
+  if (result.notSure.length > 0) {
+    lines.push('', 'To verify');
+    for (const id of result.notSure) {
+      const question = QUESTIONS.find((q) => q.id === id);
+      if (question) lines.push(`- ${question.prompt}${question.zeroIsCritical ? ' (could be a critical finding)' : ''}`);
+    }
   }
 
   return lines.join('\n');

@@ -1,5 +1,5 @@
-import { pathToNextBand, type AssessmentEvaluation, type AssessmentEvidence, type AssessmentScope, type CategoryEvaluation, type Severity } from '@rayfin-app/shared';
-import { ArrowRight, Check, CircleAlert, ClipboardCopy, CloudCheck, Info, Loader2, PencilLine, RotateCcw, Route } from 'lucide-react';
+import { QUESTIONS, pathToNextBand, type AssessmentEvaluation, type AssessmentEvidence, type AssessmentScope, type CategoryEvaluation, type Severity } from '@rayfin-app/shared';
+import { ArrowRight, Check, CircleAlert, CircleHelp, ClipboardCopy, CloudCheck, Info, Loader2, PencilLine, RotateCcw, Route } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { ScopeBanner } from '@/components/scope-summary';
@@ -171,7 +171,11 @@ function Overview({
           <h2 className={cn('font-heading text-hero-800 leading-hero-800 font-bold tracking-tight', STATUS_TONE[result.overallStatus].text)}>
             {result.overallStatus}
           </h2>
-          <p className="text-400 leading-400 text-muted-foreground">{HEADLINE[result.overallStatus]}</p>
+          <p className="text-400 leading-400 text-muted-foreground">
+            {result.notSure.length > 0
+              ? `Based only on what you could confirm. ${result.notSure.length} of ${QUESTIONS.length} questions still to verify.`
+              : HEADLINE[result.overallStatus]}
+          </p>
           {result.ratingCapped && (
             <p className="rounded-lg border border-band-critical/30 bg-band-critical/8 px-400 py-300 text-300 leading-300">
               The score alone rates <strong className="font-semibold">{result.numericStatus}</strong>, but{' '}
@@ -195,6 +199,8 @@ function Overview({
           </dl>
         </div>
       </section>
+
+      {result.notSure.length > 0 && <NotVerified questionIds={result.notSure} />}
 
       {path && (
         <button
@@ -282,6 +288,31 @@ function Overview({
   );
 }
 
+/** Questions answered "Not sure": left out of the score, so the reader needs to see what is missing. */
+function NotVerified({ questionIds }: { questionIds: string[] }) {
+  const questions = questionIds.flatMap((id) => QUESTIONS.find((q) => q.id === id) ?? []);
+  return (
+    <section aria-labelledby="not-verified-heading" className="flex min-w-0 flex-col gap-300 rounded-2xl border border-band-attention/40 bg-card p-600 shadow-sm lg:col-span-3">
+      <h2 id="not-verified-heading" className="flex items-center gap-200 text-400 leading-400 font-semibold">
+        <CircleHelp aria-hidden className="icon-size-300 shrink-0 text-band-attention" />
+        Not verified ({questions.length})
+      </h2>
+      <p className="text-300 leading-300 text-muted-foreground">
+        You answered Not sure, so these are left out of the score. The real result could be better or worse. Find out, then use
+        Review answers to update them.
+      </p>
+      <ul className="flex list-disc flex-col gap-100 pl-500 text-300 leading-300">
+        {questions.map((q) => (
+          <li key={q.id}>
+            {q.prompt}
+            {q.zeroIsCritical && <span className="font-semibold text-band-critical"> Check first: could be a critical finding.</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function CategoryRow({ category, index }: { category: CategoryEvaluation; index: number }) {
   const Icon = CATEGORY_ICONS[category.category];
   const tone = STATUS_TONE[category.status];
@@ -298,11 +329,18 @@ function CategoryRow({ category, index }: { category: CategoryEvaluation; index:
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-200">
         <span className="text-300 leading-300 font-semibold">{category.name}</span>
-        <StatusBadge status={category.status} size="sm" />
+        {category.assessed ? (
+          <StatusBadge status={category.status} size="sm" />
+        ) : (
+          <span className="rounded-full bg-muted px-200 py-100-nudge text-200 leading-200 font-semibold text-muted-foreground">Not verified</span>
+        )}
+        {category.assessed && category.notSureCount > 0 && (
+          <span className="text-200 leading-200 text-muted-foreground">{category.notSureCount} not verified</span>
+        )}
         {category.capped && <span className="text-200 leading-200 text-muted-foreground">capped by critical finding</span>}
       </span>
       <span className="font-numeric text-400 leading-400 font-semibold tabular-nums">
-        {category.score}
+        {category.assessed ? category.score : '–'}
         <span className="text-300 font-normal text-muted-foreground">/{category.maximumScore}</span>
       </span>
       <div
@@ -312,6 +350,7 @@ function CategoryRow({ category, index }: { category: CategoryEvaluation; index:
         aria-valuemin={0}
         aria-valuemax={category.maximumScore}
         aria-valuenow={category.score}
+        aria-valuetext={category.assessed ? undefined : 'Not verified'}
       >
         <div
           className={cn('h-full rounded-full motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out', tone.fill)}

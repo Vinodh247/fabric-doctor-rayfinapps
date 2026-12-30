@@ -3,6 +3,7 @@ import { QUESTIONS } from './questions.js';
 import {
   MAX_ANSWER_SCORE,
   NOT_APPLICABLE,
+  NOT_SURE,
   type Answer,
   type AnswerScore,
   type AssessmentAnswers,
@@ -79,12 +80,17 @@ export function isAnswerScore(value: unknown): value is AnswerScore {
 
 /** True when the value is a valid answer for this question ("not applicable" only where allowed). */
 export function isValidAnswer(question: Question, value: unknown): value is Answer {
-  return isAnswerScore(value) || (value === NOT_APPLICABLE && question.notApplicable !== undefined);
+  return isAnswerScore(value) || value === NOT_SURE || (value === NOT_APPLICABLE && question.notApplicable !== undefined);
 }
 
 /** Ids of questions that have no valid answer yet, in display order. */
 export function getUnansweredQuestions(answers: AssessmentAnswers): string[] {
   return QUESTIONS.filter((q) => !isValidAnswer(q, answers[q.id])).map((q) => q.id);
+}
+
+/** True when at least one answer can be scored. Without one there is nothing to rate. */
+export function hasScoredAnswer(answers: AssessmentAnswers): boolean {
+  return QUESTIONS.some((q) => isAnswerScore(answers[q.id]));
 }
 
 function buildFinding(question: Question, score: AnswerScore): FindingResult {
@@ -125,13 +131,19 @@ function countBySeverity(findings: readonly FindingResult[], severity: Severity)
  * Each category score is the share of available answer points earned, scaled to
  * the category's maximum and rounded. The overall score is the sum of the
  * rounded category scores, so the numbers shown on screen always add up.
+ * "Not sure" answers are left out and reported in `notSure`. A category with
+ * no scored answer is not assessed, and the overall score is scaled over the rest.
  *
- * @throws if any question is unanswered or has an invalid score.
+ * @throws if any question is unanswered or invalid, or if no answer can be scored.
  */
 export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvaluation {
   const unanswered = getUnansweredQuestions(answers);
   if (unanswered.length > 0) {
     throw new Error(`Assessment is incomplete. Unanswered questions: ${unanswered.join(', ')}`);
+  }
+
+  if (!hasScoredAnswer(answers)) {
+    throw new Error('Assessment has no scored answers.');
   }
 
   const questionOrder = new Map(QUESTIONS.map((q, index) => [q.id, index]));
@@ -146,9 +158,9 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
     const scoredHere = questions.filter((q) => isAnswerScore(complete[q.id]));
     const earned = scoredHere.reduce((sum, q) => sum + (complete[q.id] as AnswerScore), 0);
     const available = scoredHere.length * MAX_ANSWER_SCORE;
-    // Not-applicable questions are excluded: the category is scored on what applies.
-    // The configuration guarantees at least one scored question per category.
-    const score = available > 0 ? Math.round((earned / available) * category.maximumScore) : category.maximumScore;
+    // Not-applicable and not-sure questions are excluded: the category is scored on the rest.
+    const assessed = available > 0;
+    const score = assessed ? Math.round((earned / available) * category.maximumScore) : 0;
     const categoryFindings = findings.filter((f) => f.category === category.id);
     const criticalCount = countBySeverity(categoryFindings, 'critical');
     const numericStatus = statusForScore(score, category.maximumScore);
@@ -166,12 +178,17 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
       criticalCount,
       warningCount: countBySeverity(categoryFindings, 'warning'),
       healthyCount: countBySeverity(categoryFindings, 'healthy'),
-      notApplicableCount: questions.length - scoredHere.length,
+      notApplicableCount: questions.filter((q) => complete[q.id] === NOT_APPLICABLE).length,
+      notSureCount: questions.filter((q) => complete[q.id] === NOT_SURE).length,
+      assessed,
     };
   });
 
-  const overallScore = categories.reduce((sum, c) => sum + c.score, 0);
   const maximumScore = CATEGORIES.reduce((sum, c) => sum + c.maximumScore, 0);
+  const assessedCategories = categories.filter((c) => c.assessed);
+  const assessedMaximum = assessedCategories.reduce((sum, c) => sum + c.maximumScore, 0);
+  const earnedScore = assessedCategories.reduce((sum, c) => sum + c.score, 0);
+  const overallScore = Math.round((earnedScore / assessedMaximum) * maximumScore);
   const criticalCount = countBySeverity(findings, 'critical');
   const numericStatus = statusForScore(overallScore, maximumScore);
   const overallStatus = applyCriticalOverride(numericStatus, criticalCount);
@@ -195,6 +212,9 @@ export function evaluateAssessment(answers: AssessmentAnswers): AssessmentEvalua
     categories,
     findings: sortedFindings,
     notApplicable: QUESTIONS.filter((q) => complete[q.id] === NOT_APPLICABLE).map((q) => q.id),
+    notSure: QUESTIONS.filter((q) => complete[q.id] === NOT_SURE)
+      .sort((a, b) => Number(b.zeroIsCritical) - Number(a.zeroIsCritical))
+      .map((q) => q.id),
     answers: complete,
   };
 }

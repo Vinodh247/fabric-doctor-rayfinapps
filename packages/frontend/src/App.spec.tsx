@@ -63,10 +63,12 @@ function enterScope(organization = 'Contoso Retail') {
   fireEvent.click(screen.getByRole('button', { name: /Start questions/ }));
 }
 
-function answerCurrentStep(choose: (questionIndex: number) => number) {
+/** Options are shown in mixed order, so answers are picked by value: a score or 'unsure'. */
+function answerCurrentStep(choose: (questionIndex: number) => number | 'unsure') {
   const groups = screen.getAllByRole('group').filter((g) => g.tagName === 'FIELDSET');
   groups.forEach((group, index) => {
-    fireEvent.click(within(group).getAllByRole('radio')[choose(index)]);
+    const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
+    fireEvent.click(radios.find((radio) => radio.value === String(choose(index)))!);
   });
 }
 
@@ -106,6 +108,44 @@ describe('App', () => {
     expect(next).toBeDisabled();
     answerCurrentStep(() => 3);
     expect(next).toBeEnabled();
+  });
+
+  it('hides ratings while answering and reports "Not sure" answers as not verified', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+    enterScope();
+    for (let step = 0; step < CATEGORIES.length; step++) {
+      const main = screen.getByRole('main');
+      for (const label of ['Anti-pattern', 'Weak', 'Developing', 'Good', 'Mature']) {
+        expect(within(main).queryByText(label)).toBeNull();
+      }
+      answerCurrentStep((index) => (CATEGORIES[step].id === 'security' || index === 0 ? 'unsure' : 3));
+      if (step < CATEGORIES.length - 1) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[step + 1].name}`) }));
+      }
+    }
+    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+
+    expect(screen.getByText('Based only on what you could confirm. 8 of 18 questions still to verify.')).toBeVisible();
+    const panel = screen.getByRole('region', { name: 'Not verified (8)' });
+    expect(within(panel).getByText('How is workspace access granted?')).toBeVisible();
+    expect(screen.getByRole('meter', { name: 'Security score' })).toHaveAttribute('aria-valuetext', 'Not verified');
+  });
+
+  it('does not score an assessment answered only with "Not sure"', async () => {
+    render(<App />);
+    await screen.findByText(/No saved assessments yet/);
+    fireEvent.click(screen.getByRole('button', { name: /Start assessment/ }));
+    enterScope();
+    for (let step = 0; step < CATEGORIES.length; step++) {
+      answerCurrentStep(() => 'unsure');
+      if (step < CATEGORIES.length - 1) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Next: ${CATEGORIES[step + 1].name}`) }));
+      }
+    }
+    expect(screen.getByRole('button', { name: /See results/ })).toBeDisabled();
+    expect(screen.getByText(/Answer at least one question/)).toBeVisible();
   });
 
   it('scores a completed assessment and saves it automatically', async () => {

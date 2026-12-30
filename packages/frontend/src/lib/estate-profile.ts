@@ -1,4 +1,4 @@
-import { NOT_APPLICABLE, type AssessmentAnswers } from '@rayfin-app/shared';
+import { NOT_APPLICABLE, NOT_SURE, type AssessmentAnswers } from '@rayfin-app/shared';
 
 /**
  * Short "your estate" profile asked before the questions. Answering "No" marks the
@@ -22,9 +22,9 @@ export const ESTATE_PROFILE = [
 
 export type ProfileAnswer = 'yes' | 'no' | undefined;
 
-/** "no" when every linked question is not applicable; "yes" when any has a score; otherwise unset. */
+/** "no" when every linked question is not applicable; "yes" when any has a score or "Not sure"; otherwise unset. */
 export function profileAnswer(answers: AssessmentAnswers, questionIds: readonly string[]): ProfileAnswer {
   if (questionIds.every((id) => answers[id] === NOT_APPLICABLE)) return 'no';
-  if (questionIds.some((id) => typeof answers[id] === 'number')) return 'yes';
+  if (questionIds.some((id) => typeof answers[id] === 'number' || answers[id] === NOT_SURE)) return 'yes';
   return undefined;
 }

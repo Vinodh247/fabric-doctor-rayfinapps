@@ -33,7 +33,13 @@ export const MAX_ANSWER_SCORE: AnswerScore = 4;
 /** Answer value for a question that does not apply to the estate. Excluded from scoring. */
 export const NOT_APPLICABLE = 'na' as const;
 
-export type Answer = AnswerScore | typeof NOT_APPLICABLE;
+/**
+ * Answer value for "Not sure". Excluded from scoring like "not applicable", but reported as not
+ * verified, because the question does apply and still needs an answer.
+ */
+export const NOT_SURE = 'unsure' as const;
+
+export type Answer = AnswerScore | typeof NOT_APPLICABLE | typeof NOT_SURE;
 
 /** Rough effort to fix a gap: low ≈ days, medium ≈ weeks, high ≈ a project. */
 export type FixEffort = 'low' | 'medium' | 'high';
@@ -128,6 +134,10 @@ export interface CategoryEvaluation {
   healthyCount: number;
   /** Questions in this category marked not applicable. */
   notApplicableCount: number;
+  /** Questions in this category answered "Not sure". */
+  notSureCount: number;
+  /** False when no question here has a score. The category then has no meaningful score or status. */
+  assessed: boolean;
 }
 
 export interface AssessmentEvaluation {
@@ -140,10 +150,12 @@ export interface AssessmentEvaluation {
   warningCount: number;
   healthyCount: number;
   categories: CategoryEvaluation[];
-  /** Sorted critical → warning → healthy, then by category and question order. Not-applicable questions have none. */
+  /** Sorted critical → warning → healthy, then by category and question order. Not-applicable and not-sure questions have none. */
   findings: FindingResult[];
   /** Ids of questions marked not applicable, in display order. */
   notApplicable: string[];
+  /** Ids of questions answered "Not sure", foundational questions first, then in display order. */
+  notSure: string[];
   /** The complete, validated answers this result was scored from. */
   answers: Record<string, Answer>;
 }

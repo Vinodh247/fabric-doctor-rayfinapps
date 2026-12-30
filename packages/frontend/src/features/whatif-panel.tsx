@@ -1,6 +1,7 @@
 import {
   ANSWER_SCORES,
   CATEGORIES,
+  NOT_SURE,
   QUESTIONS,
   evaluateAssessment,
   isAnswerScore,
@@ -90,7 +91,7 @@ export function WhatIfPanel({ result }: { result: AssessmentEvaluation }) {
                   <Icon aria-hidden className="icon-size-200 text-muted-foreground" />
                   <span className="flex-1 truncate">{category.name}</span>
                   <span className="font-numeric tabular-nums">
-                    {category.score}
+                    {category.assessed ? category.score : '–'}
                     <span className="text-muted-foreground">/{category.maximumScore}</span>
                   </span>
                   <Delta value={category.score - before.score} className="w-8 text-right" />
@@ -163,8 +164,9 @@ export function WhatIfPanel({ result }: { result: AssessmentEvaluation }) {
                         <span className="min-w-0 flex-1 text-300 leading-300">
                           {q.issue.title}
                           {isChanged && <span className="ml-200 text-200 font-semibold text-brand-foreground">changed</span>}
+                          {value === NOT_SURE && <span className="ml-200 text-200 text-muted-foreground">Not sure: not scored</span>}
                         </span>
-                        {isAnswerScore(value) ? (
+                        {isAnswerScore(value) || value === NOT_SURE ? (
                           <div role="radiogroup" aria-label={`Simulated answer: ${q.prompt}`} className="flex shrink-0 gap-100">
                             {ANSWER_SCORES.map((score) => (
                               <button

@@ -13,7 +13,7 @@
 import { explainFarReason, MODELS_UNREAD, NOTEBOOKS_UNREAD } from './far-reasons.js';
 import { explainFarScope, isFarInventory, isSameFarRun, type FarScopeReport } from './far-scope.js';
 import { QUESTIONS } from './questions.js';
-import { NOT_APPLICABLE, type AnswerScore } from './types.js';
+import { NOT_APPLICABLE, NOT_SURE, type Answer, type AnswerScore, type AssessmentAnswers } from './types.js';
 import type { AssessmentScope, ScopeEnvironment } from './scope.js';
 
 export type FarStatus = 'pass' | 'fail' | 'info' | 'not_applicable' | 'unknown' | 'missing_evidence';
@@ -831,8 +831,8 @@ export function mapFarReview(review: FarReview): FarMapping {
 }
 
 /** Whether an answer is consistent with the evidence. Not applicable is always allowed when the question permits it. */
-export function isWithinEvidence(evidence: QuestionEvidence | undefined, answer: AnswerScore | typeof NOT_APPLICABLE): boolean {
-  if (!evidence || answer === NOT_APPLICABLE) return true;
+export function isWithinEvidence(evidence: QuestionEvidence | undefined, answer: Answer): boolean {
+  if (!evidence || answer === NOT_APPLICABLE || answer === NOT_SURE) return true;
   return answer >= evidence.min && answer <= evidence.max;
 }
 
@@ -863,7 +863,7 @@ export const EVIDENCE_NOTE_MAX = 600;
  */
 export function evidenceNotes(
   evidence: Record<string, QuestionEvidence>,
-  answers: Partial<Record<string, AnswerScore | typeof NOT_APPLICABLE>>,
+  answers: AssessmentAnswers,
 ): Record<string, EvidenceNote> {
   const notes: Record<string, EvidenceNote> = {};
   for (const [id, e] of Object.entries(evidence)) {

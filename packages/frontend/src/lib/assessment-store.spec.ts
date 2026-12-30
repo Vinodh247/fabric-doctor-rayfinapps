@@ -1,4 +1,4 @@
-import { NOT_APPLICABLE, QUESTIONS, evaluateAssessment, type Answer, type AnswerScore } from '@rayfin-app/shared';
+import { NOT_APPLICABLE, NOT_SURE, QUESTIONS, evaluateAssessment, type Answer, type AnswerScore } from '@rayfin-app/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -188,6 +188,19 @@ describe('saveAssessment and loadAssessment', () => {
 
     const loaded = await loadAssessment(client, id);
     expect(loaded.result).toEqual(result);
+  });
+
+  it('round-trips "Not sure" answers, including a category with nothing scored', async () => {
+    const { client, tables } = fakeClient();
+    const unsure = Object.fromEntries(QUESTIONS.filter((q) => q.category === 'security').map((q) => [q.id, NOT_SURE]));
+    const result = evaluateAssessment({ ...answersWith(), ...unsure });
+    const id = await saveAssessment(client, result, completedAt);
+
+    expect(tables.Finding.size).toBe(QUESTIONS.length);
+    expect([...tables.CategoryResult.values()].find((row) => row.category === 'security')?.status).toBe('Not verified');
+    const loaded = await loadAssessment(client, id);
+    expect(loaded.result).toEqual(result);
+    expect(loaded.rescored).toBe(false);
   });
 
   it('accepts dates returned as ISO strings', async () => {

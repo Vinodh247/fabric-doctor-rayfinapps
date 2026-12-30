@@ -1,8 +1,10 @@
 import {
   CATEGORIES,
   NOT_APPLICABLE,
+  NOT_SURE,
   QUESTIONS,
   getUnansweredQuestions,
+  hasScoredAnswer,
   isWithinEvidence,
   type Answer,
   type AssessmentAnswers,
@@ -10,13 +12,14 @@ import {
   type Question,
   type QuestionEvidence,
 } from '@rayfin-app/shared';
-import { ArrowLeft, ArrowRight, Ban, Check, ChevronDown, Gauge, Layers, LockOpen, ScanSearch } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Ban, Check, ChevronDown, CircleHelp, Gauge, Layers, LockOpen, ScanSearch } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ScopeCard } from '@/components/scope-summary';
 import { Button } from '@/components/ui/button';
 import { ESTATE_PROFILE, profileAnswer } from '@/lib/estate-profile';
-import { CATEGORY_ICONS, MATURITY_LABELS } from '@/lib/tones';
+import { displayOptions } from '@/lib/option-order';
+import { CATEGORY_ICONS } from '@/lib/tones';
 import { cn } from '@/lib/utils';
 
 interface AssessmentScreenProps {
@@ -149,6 +152,12 @@ export function AssessmentScreen({ answers, step, scope, onEditScope, evidence, 
             </span>
           </p>
         )}
+        {step === 0 && (
+          <p className="text-300 leading-300 text-muted-foreground">
+            Choose the description closest to what is true in production today. Options are in no particular order, and you see
+            how each answer is rated in the results. If you don&apos;t know, choose <strong className="font-semibold">Not sure</strong> rather than guess.
+          </p>
+        )}
         {step === 0 && <EstateProfile answers={answers} onAnswer={onAnswer} />}
 
         {questions.map((question) => (
@@ -176,8 +185,11 @@ export function AssessmentScreen({ answers, step, scope, onEditScope, evidence, 
                 {unanswered.length} unanswered in {CATEGORIES[firstIncompleteStep].name}
               </button>
             )}
+            {isLastStep && unanswered.length === 0 && !hasScoredAnswer(answers) && (
+              <span className="text-300 leading-300 text-muted-foreground">Answer at least one question with something other than Not sure to get a score.</span>
+            )}
             {isLastStep ? (
-              <Button onClick={onComplete} disabled={unanswered.length > 0}>
+              <Button onClick={onComplete} disabled={unanswered.length > 0 || !hasScoredAnswer(answers)}>
                 <Gauge />
                 See results
               </Button>
@@ -210,6 +222,8 @@ function QuestionCard({
   const [override, setOverride] = useState(false);
   // An answer already outside the evidence (e.g. chosen earlier with the override) keeps the card unlocked.
   const unlocked = override || (value !== undefined && !isWithinEvidence(evidence, value));
+  // When FAR already answers the question, "Not sure" would discard that evidence, so it needs the override.
+  const offerNotSure = typeof evidence?.suggested !== 'number' || unlocked || value === NOT_SURE;
   const bounded = evidence !== undefined && (evidence.min > 0 || evidence.max < 4);
   return (
     <fieldset className="rounded-2xl border border-border bg-card p-500 shadow-xs md:p-600" aria-labelledby={promptId}>
@@ -224,7 +238,7 @@ function QuestionCard({
       </div>
       {evidence && <EvidencePanel evidence={evidence} value={value} />}
       <div className="flex flex-col gap-200">
-        {question.options.map((option) => {
+        {displayOptions(question).map((option) => {
           const selected = value === option.score;
           const ruledOut = !unlocked && !isWithinEvidence(evidence, option.score);
           const suggested = evidence?.suggested === option.score;
@@ -250,19 +264,16 @@ function QuestionCard({
               <span
                 aria-hidden
                 className={cn(
-                  'mt-100-nudge flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-numeric text-200 font-semibold tabular-nums transition-colors',
-                  selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input text-muted-foreground group-hover:text-foreground',
+                  'mt-100-nudge flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+                  selected ? 'border-primary' : 'border-input',
                 )}
               >
-                {option.score}
+                {selected && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-100-nudge">
                 <span className={cn('text-300 leading-300', selected ? 'font-medium text-accent-foreground' : 'text-foreground')}>{option.label}</span>
-                <span className="text-200 leading-200 text-muted-foreground">
-                  {MATURITY_LABELS[option.score]}
-                  {suggested && <span className="font-semibold text-brand-foreground"> · Suggested by FAR</span>}
-                  {ruledOut && <span> · Ruled out by FAR evidence</span>}
-                </span>
+                {suggested && <span className="text-200 leading-200 font-semibold text-brand-foreground">Suggested by FAR</span>}
+                {ruledOut && <span className="text-200 leading-200 text-muted-foreground">Ruled out by FAR evidence</span>}
               </span>
             </label>
           );
@@ -274,40 +285,80 @@ function QuestionCard({
           </Button>
         )}
         {question.notApplicable && (
-          <label
-            className={cn(
-              'group flex cursor-pointer items-start gap-300 rounded-xl border border-dashed px-400 py-300 transition-colors',
-              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
-              value === NOT_APPLICABLE ? 'border-primary bg-accent' : 'border-input hover:bg-hover',
-            )}
-          >
-            <input
-              type="radio"
-              name={question.id}
-              value={NOT_APPLICABLE}
-              checked={value === NOT_APPLICABLE}
-              onChange={() => onAnswer(question.id, NOT_APPLICABLE)}
-              className="sr-only"
-            />
-            <span
-              aria-hidden
-              className={cn(
-                'mt-100-nudge flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
-                value === NOT_APPLICABLE ? 'border-primary bg-primary text-primary-foreground' : 'border-input text-muted-foreground',
-              )}
-            >
-              <Ban className="icon-size-100" />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-100-nudge">
-              <span className={cn('text-300 leading-300', value === NOT_APPLICABLE ? 'font-medium text-accent-foreground' : 'text-foreground')}>
-                Not applicable
-              </span>
-              <span className="text-200 leading-200 text-muted-foreground">{question.notApplicable.label}. Excluded from the score.</span>
-            </span>
-          </label>
+          <UnscoredOption
+            questionId={question.id}
+            answer={NOT_APPLICABLE}
+            selected={value === NOT_APPLICABLE}
+            icon={<Ban className="icon-size-100" />}
+            title="Not applicable"
+            detail={`${question.notApplicable.label}. Excluded from the score.`}
+            onAnswer={onAnswer}
+          />
+        )}
+        {offerNotSure && (
+          <UnscoredOption
+            questionId={question.id}
+            answer={NOT_SURE}
+            selected={value === NOT_SURE}
+            icon={<CircleHelp className="icon-size-100" />}
+            title="Not sure"
+            detail="Left out of the score and listed in the results as something to verify."
+            onAnswer={onAnswer}
+          />
         )}
       </div>
     </fieldset>
+  );
+}
+
+/** An answer that is not scored: "Not applicable" or "Not sure". */
+function UnscoredOption({
+  questionId,
+  answer,
+  selected,
+  icon,
+  title,
+  detail,
+  onAnswer,
+}: {
+  questionId: string;
+  answer: typeof NOT_APPLICABLE | typeof NOT_SURE;
+  selected: boolean;
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  onAnswer: (questionId: string, answer: Answer | undefined) => void;
+}) {
+  return (
+    <label
+      className={cn(
+        'group flex cursor-pointer items-start gap-300 rounded-xl border border-dashed px-400 py-300 transition-colors',
+        'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+        selected ? 'border-primary bg-accent' : 'border-input hover:bg-hover',
+      )}
+    >
+      <input
+        type="radio"
+        name={questionId}
+        value={answer}
+        checked={selected}
+        onChange={() => onAnswer(questionId, answer)}
+        className="sr-only"
+      />
+      <span
+        aria-hidden
+        className={cn(
+          'mt-100-nudge flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
+          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input text-muted-foreground',
+        )}
+      >
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-100-nudge">
+        <span className={cn('text-300 leading-300', selected ? 'font-medium text-accent-foreground' : 'text-foreground')}>{title}</span>
+        <span className="text-200 leading-200 text-muted-foreground">{detail}</span>
+      </span>
+    </label>
   );
 }
 

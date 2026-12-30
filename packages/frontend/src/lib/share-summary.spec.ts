@@ -26,6 +26,12 @@ describe('buildShareSummary', () => {
     );
   });
 
+  it('lists what was not verified', () => {
+    const text = buildShareSummary(evaluateAssessment({ ...all(4), 'security-workspace-access': 'unsure' }), new Date('2026-11-15T10:00:00Z'));
+    expect(text).toContain('Not verified: 1 of 18 questions answered "Not sure" and left out of the score');
+    expect(text).toContain('To verify\n- How is workspace access granted? (could be a critical finding)');
+  });
+
   it('omits the priorities section when everything is healthy', () => {
     const text = buildShareSummary(evaluateAssessment(all(4)), new Date('2026-11-15T10:00:00Z'));
     expect(text).toContain('Findings: 0 critical, 0 warnings, 18 healthy controls');
