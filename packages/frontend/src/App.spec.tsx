@@ -300,6 +300,11 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('link', { name: 'New to FAR?' }));
     expect(screen.getByRole('button', { name: /^FAR explained/ })).toHaveAttribute('aria-expanded', 'true');
 
+    // "How to find the IDs" points inside the Step 1 card, so that card opens.
+    fireEvent.click(screen.getByRole('link', { name: 'How to find the IDs' }));
+    expect(screen.getByRole('button', { name: /^Step 1: Run FAR/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('heading', { name: 'Find your tenant ID and workspace IDs' })).toBeVisible();
+
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
     expect(screen.queryAllByRole('button', { expanded: false })).toHaveLength(0);
     expect(screen.getAllByRole('button', { expanded: true }).length).toBeGreaterThanOrEqual(15);

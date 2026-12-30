@@ -365,6 +365,66 @@ const EXCLUDED_COMMANDS: Record<Shell, string> = {
   windows: String.raw`(Get-Content output\far\contoso\raw\workspace_inventory.json -Raw | ConvertFrom-Json).excludedWorkspaces | Where-Object id -eq '<workspace-id>'`,
 };
 
+const TENANT_ID_COMMAND = 'az account show --query tenantId -o tsv';
+const WORKSPACE_LIST_COMMAND =
+  'az rest --method get --resource "https://api.fabric.microsoft.com" --url "https://api.fabric.microsoft.com/v1/workspaces" --query "value[].{name:displayName,workspaceId:id,capacityId:capacityId}" -o table';
+
+/** Quick ways to find the IDs FAR asks for. Used by both FAR modes, and linked to as #find-ids. */
+function FindIds() {
+  const link = 'font-semibold text-brand-foreground underline-offset-2 hover:underline';
+  return (
+    <div id="find-ids" className="scroll-mt-20 flex flex-col gap-400 rounded-2xl border border-border p-500">
+      <div className="flex flex-col gap-100">
+        <h3 className="text-400 leading-400 font-semibold">Find your tenant ID and workspace IDs</h3>
+        <p className="text-300 leading-300 text-muted-foreground">
+          Both are GUIDs: 32 letters and digits in the pattern <Code>xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</Code>. Start in the{' '}
+          <a href="https://app.fabric.microsoft.com" target="_blank" rel="noopener noreferrer" className={link}>
+            Fabric portal
+          </a>
+          , signed in to the tenant you are reviewing.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-400 md:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-200">
+          <h4 className="text-300 leading-300 font-semibold">Tenant ID</h4>
+          <ol className="flex list-decimal flex-col gap-100 pl-500 text-300 leading-300">
+            <li>
+              Select <Strong>?</Strong> (Help &amp; Support) at the top right, then <Strong>About</Strong>.
+            </li>
+            <li>
+              Find <Strong>Tenant URL</Strong>. The tenant ID is the part after <Code>ctid=</Code>.
+            </li>
+          </ol>
+          <p className="text-300 leading-300 text-muted-foreground">
+            Only know the organisation&apos;s domain? Open{' '}
+            <Code>login.microsoftonline.com/&lt;domain&gt;/v2.0/.well-known/openid-configuration</Code> in a browser. The tenant ID
+            is the GUID in <Code>issuer</Code>.
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-200">
+          <h4 className="text-300 leading-300 font-semibold">Workspace ID</h4>
+          <ol className="flex list-decimal flex-col gap-100 pl-500 text-300 leading-300">
+            <li>Open the workspace in the Fabric portal.</li>
+            <li>
+              In the browser&apos;s address bar, copy the GUID between <Code>/groups/</Code> and the next <Code>/</Code>.
+            </li>
+          </ol>
+          <p className="text-300 leading-300 text-muted-foreground">
+            If the address says <Code>/groups/me/</Code>, you are in My workspace. Open a shared workspace instead.
+          </p>
+        </div>
+      </div>
+
+      <p className="text-300 leading-300">
+        <Strong>Or use the Azure CLI</Strong>, after <Code>az login</Code>. The commands are the same on every operating system.
+      </p>
+      <CodeBlock label="Tenant ID of the account you are signed in with">{TENANT_ID_COMMAND}</CodeBlock>
+      <CodeBlock label="Names, IDs and capacity IDs of the workspaces you can access">{WORKSPACE_LIST_COMMAND}</CodeBlock>
+    </div>
+  );
+}
+
 function LocalModeSteps() {
   const [shell, setShell] = useState<Shell>('unix');
   const label = SHELLS.find((s) => s.id === shell)!.label;
@@ -429,7 +489,10 @@ function LocalModeSteps() {
         <h3 className="text-400 leading-400 font-semibold">2. Set the scope in .env.far</h3>
         <Bullets>
           <li>
-            <Code>TENANT_ID</Code>: the tenant you are reviewing.
+            <Code>TENANT_ID</Code>: the tenant you are reviewing.{' '}
+            <a href="#find-ids" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+              Where to find the IDs
+            </a>
           </li>
           <li>
             <Code>WORKSPACE_IDS</Code>: comma-separated workspace IDs. Start with one or two. Leaving it empty reviews every
@@ -837,8 +900,10 @@ function FarExplainedSection() {
               workspaces to review.
             </li>
             <li>
-              <Strong>Pick one or two workspaces</Strong> for the first run and copy their IDs. A workspace ID is the GUID after{' '}
-              <Code>/groups/</Code> in its address in the Fabric portal.
+              <Strong>Pick one or two workspaces</Strong> for the first run and copy their IDs, plus the tenant ID.{' '}
+              <a href="#find-ids" className="font-semibold text-brand-foreground underline-offset-2 hover:underline">
+                How to find the IDs
+              </a>
             </li>
             <li>
               <Strong>Check their capacity</Strong> in each workspace&apos;s settings, under the license or workspace type. FAR
@@ -921,6 +986,8 @@ function RunFarSection() {
             </tbody>
           </table>
         </div>
+
+        <FindIds />
 
         <div className="flex flex-col gap-400">
           <div role="tablist" aria-label="Ways to run FAR" className="grid grid-cols-1 gap-300 md:grid-cols-2">
@@ -1215,7 +1282,8 @@ export function AboutScreen({ initialSection, onStart, onImport, onBack }: About
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
-      const id = link?.getAttribute('href')?.slice(1);
+      const target = link?.getAttribute('href')?.slice(1);
+      const id = target === 'find-ids' ? 'run-far' : target;
       if (id && CARD_IDS.includes(id)) setOpened((current) => (current.has(id) ? current : new Set(current).add(id)));
     };
     document.addEventListener('click', onClick, true);

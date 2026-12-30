@@ -89,7 +89,7 @@ You do not need FAR's report to use Fabric Doctor, but it is worth a look. FAR s
 1. **Get permission** from whoever owns the tenant. FAR reads its configuration.
 2. **Choose local or Fabric mode** (compared below). If unsure, start with local mode.
 3. **Check your roles:** Fabric Administrator for full coverage, otherwise workspace Admin or Member on the workspaces to review.
-4. **Pick one or two workspaces** for the first run and copy their IDs. A workspace ID is the GUID after `/groups/` in its address in the Fabric portal.
+4. **Pick one or two workspaces** for the first run and copy their IDs, plus the tenant ID. See [Find your tenant ID and workspace IDs](#find-your-tenant-id-and-workspace-ids).
 5. **Check their capacity** in each workspace's settings, under the license or workspace type. FAR reviews workspaces on Fabric, Premium or Trial capacity. It skips Pro (shared) and Premium Per User workspaces, deleted or inactive ones, and the built-in admin and Capacity Metrics workspaces.
 6. **Decide which are production.** You declare this in FAR's configuration.
 7. **Resume paused capacities** you want fully assessed. FAR cannot read items on a paused capacity.
@@ -123,6 +123,26 @@ Either way, the identity that runs the review needs these roles in the tenant:
 Missing roles do not fail the run. The affected checks are reported as not assessed.
 
 Before running, resume any paused capacities you want fully assessed: FAR can list their workspaces but cannot read the items in them.
+
+#### Find your tenant ID and workspace IDs
+
+Start in the [Fabric portal](https://app.fabric.microsoft.com), signed in to the tenant you are reviewing.
+
+| ID | Where to find it |
+| --- | --- |
+| Tenant ID | Select **?** (Help & Support) at the top right, then **About**. In **Tenant URL**, it is the part after `ctid=`. |
+| Tenant ID, from a domain | Open `https://login.microsoftonline.com/<domain>/v2.0/.well-known/openid-configuration` in a browser. It is the GUID in `issuer`. |
+| Workspace ID | Open the workspace. In the browser's address bar, it is the GUID between `/groups/` and the next `/`. `/groups/me/` is My workspace; open a shared workspace instead. |
+
+Or use the Azure CLI after `az login`. The commands are the same on every operating system:
+
+```bash
+# Tenant ID of the account you are signed in with
+az account show --query tenantId -o tsv
+
+# Names, IDs and capacity IDs of the workspaces you can access
+az rest --method get --resource "https://api.fabric.microsoft.com" --url "https://api.fabric.microsoft.com/v1/workspaces" --query "value[].{name:displayName,workspaceId:id,capacityId:capacityId}" -o table
+```
 
 #### Option A: Local mode
 
@@ -164,7 +184,7 @@ Edit `.env.far`:
 
 | Setting | Value |
 | --- | --- |
-| `TENANT_ID` | The tenant you are reviewing |
+| `TENANT_ID` | The tenant you are reviewing ([where to find the IDs](#find-your-tenant-id-and-workspace-ids)) |
 | `WORKSPACE_IDS` | Comma-separated workspace IDs. Start with one or two. Empty means every workspace you can see. Keep a single `WORKSPACE_IDS` line in the file. |
 | `CLIENT_NAME`, `ENGAGEMENT_NAME`, `REVIEWER_NAME` | Labels for FAR's own report |
 | `OUTPUT_DIR` | A folder per engagement, for example `output/far/contoso` |
