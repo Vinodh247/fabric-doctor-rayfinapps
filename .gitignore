@@ -45,3 +45,6 @@ rayfin.config.json
 *.njsproj
 *.sln
 *.sw?
+
+# Local FAR error samples: contain real tenant and workspace IDs
+/Errors/
