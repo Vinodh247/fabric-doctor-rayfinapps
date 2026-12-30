@@ -311,7 +311,7 @@ const MODE_COMPARISON: { aspect: string; local: ReactNode; fabric: ReactNode }[]
     local: 'Any tenant you are a member or guest of',
     fabric: 'Only the tenant that hosts the FAR workspace, so deploy it inside the tenant being reviewed',
   },
-  { aspect: 'Capacity', local: 'None needed', fabric: 'Runs on an active Fabric capacity in that tenant' },
+  { aspect: 'Capacity', local: 'None to run FAR, but the workspaces it reviews must be on Fabric, Premium or Trial capacity', fabric: 'Runs on an active Fabric capacity in that tenant' },
   { aspect: 'Setup', local: 'About 20 minutes', fabric: 'About 30 minutes, then reusable and schedulable' },
   { aspect: 'Review history', local: 'Folders on your disk', fabric: "Kept in FAR's Lakehouse, with a change view between runs" },
   {
@@ -1180,11 +1180,19 @@ function useActiveSection(ids: readonly string[]): string {
 const SECTION_IDS: readonly string[] = SECTIONS.map((section) => section.id);
 const CARD_IDS = SECTION_IDS.filter((id) => id !== 'quick-start');
 
-export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void; onImport: () => void; onBack: () => void }) {
+interface AboutScreenProps {
+  /** Section to open and scroll to when the guide opens. */
+  initialSection?: string;
+  onStart: () => void;
+  onImport: () => void;
+  onBack: () => void;
+}
+
+export function AboutScreen({ initialSection, onStart, onImport, onBack }: AboutScreenProps) {
   const active = useActiveSection(SECTION_IDS);
   const activeLink = useRef<HTMLAnchorElement>(null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => {
-    const hash = window.location.hash.slice(1);
+    const hash = initialSection ?? window.location.hash.slice(1);
     return new Set(CARD_IDS.includes(hash) ? [hash] : []);
   });
   const toggle = useCallback((id: string) => {
@@ -1198,6 +1206,10 @@ export function AboutScreen({ onStart, onImport, onBack }: { onStart: () => void
   const guide = useMemo<GuideState>(() => ({ isOpen: (id) => opened.has(id), toggle }), [opened, toggle]);
   const cardIds = CARD_IDS;
   const allOpen = cardIds.every((id) => opened.has(id));
+
+  useEffect(() => {
+    if (initialSection) document.getElementById(initialSection)?.scrollIntoView?.();
+  }, [initialSection]);
 
   // A link to a section, from the contents list or the quick-start box, opens that card before the page jumps to it.
   useEffect(() => {

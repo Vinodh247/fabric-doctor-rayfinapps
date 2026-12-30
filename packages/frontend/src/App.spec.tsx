@@ -468,6 +468,43 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
   });
 
+  it('offers next steps for an empty FAR review and keeps the files while the guide is open', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    try {
+      render(<App />);
+      fireEvent.click(await screen.findByRole('button', { name: /Import FAR review/ }));
+      const id = '33333333-3333-4333-8333-333333333333';
+      const inventory = skippedInventory([id], [{ id, isOnDedicatedCapacity: false }]);
+      fireEvent.change(screen.getByLabelText(/^Findings/), { target: { files: [jsonFile('findings.json', emptyFarFindings())] } });
+      fireEvent.change(screen.getByLabelText(/^Workspace inventory/), { target: { files: [jsonFile('workspace_inventory.json', inventory)] } });
+      const reason = new RegExp(`Workspace ${id} was skipped`);
+      await screen.findByText(reason);
+      expect(screen.getByRole('region', { name: 'What to do next' })).toHaveTextContent("Fabric Doctor can't rerun FAR for you");
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy steps for rerunning FAR' }));
+      expect(await screen.findByRole('button', { name: 'Steps copied' })).toBeVisible();
+      expect(writeText.mock.calls[0][0]).toMatch(reason);
+      expect(writeText.mock.calls[0][0]).toContain('01_collect.ps1');
+
+      // The guide opens at the FAR steps, and Back returns to the same files.
+      fireEvent.click(screen.getByRole('button', { name: 'Open the FAR guide' }));
+      expect(screen.getByRole('button', { name: /Step 1: Run FAR on your tenant/ })).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByText(reason)).toBeVisible();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Import new files' }));
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+      expect(screen.getAllByText('No file chosen')).toHaveLength(2);
+
+      fireEvent.change(screen.getByLabelText(/^Findings/), { target: { files: [jsonFile('findings.json', emptyFarFindings())] } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer without FAR' }));
+      expect(screen.getByRole('textbox', { name: /Organisation or client/ })).toHaveValue('');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('imports a FAR review, pre-fills answers from evidence and saves the evidence', async () => {
     render(<App />);
     await screen.findByText(/No saved assessments yet/);

@@ -107,7 +107,7 @@ Fabric Doctor supports FAR release `v2026.12.0` (profile `far-architecture-v1`).
 | Signs in as | You, through the Azure CLI | The notebook's identity, or a service principal |
 | Creates in the tenant | **Nothing** | **A Lakehouse, notebooks, a pipeline and Variable Libraries**, plus a Power BI report if enabled |
 | Which tenant | Any tenant you are a member or guest of | Only the tenant hosting the FAR workspace, so deploy it inside the tenant being reviewed |
-| Capacity | None needed | An active Fabric capacity in that tenant |
+| Capacity | None to run FAR, but the workspaces it reviews must be on Fabric, Premium or Trial capacity | An active Fabric capacity in that tenant |
 | Review history | Folders on your disk | Kept in FAR's Lakehouse, with a change view between runs |
 | Files to import | `findings.json`, `raw/workspace_inventory.json` in your output folder | The same two files in Lakehouse `Files/far/<run-id>/` |
 | Best for | One-off reviews, consultants visiting a client, first try | Repeat or scheduled reviews owned by the client, no local installs |
@@ -225,7 +225,7 @@ Limit FAR's workspace to the review team: its Lakehouse and report hold metadata
 
 Fabric Doctor refuses a review with no workspaces, because it holds no evidence. FAR found none of the workspaces you listed, or found them and skipped them.
 
-**Import `raw/workspace_inventory.json` as well** and Fabric Doctor names each workspace, the reason and the fix. To check without the app, run this in the `far` folder with your `OUTPUT_DIR` and workspace ID:
+**Import `raw/workspace_inventory.json` as well** and Fabric Doctor names each workspace, the reason and the fix. Fabric Doctor cannot rerun FAR itself, but **Copy steps for rerunning FAR** copies the cause, the fix and the commands to send to whoever runs it. To check without the app, run this in the `far` folder with your `OUTPUT_DIR` and workspace ID:
 
 macOS or Linux:
 

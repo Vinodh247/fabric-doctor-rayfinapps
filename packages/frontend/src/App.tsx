@@ -21,13 +21,15 @@ import { ResultsScreen, type SaveState } from '@/features/results-screen';
 import { ScopeScreen } from '@/features/scope-screen';
 import { WelcomeScreen } from '@/features/welcome-screen';
 import { loadAssessment, saveAssessment } from '@/lib/assessment-store';
+import { NO_FAR_FILES, type FarFiles } from '@/lib/far-files';
 import { friendlyDataError } from '@/lib/errors';
 import { getRayfinClient } from '@/lib/rayfin-client';
 import { useAuth } from '@/hooks/auth.context';
 
 type View =
   | { name: 'welcome' }
-  | { name: 'about' }
+  /** Guide. `fromImport` opens it at the steps for running FAR, and Back returns to the import. */
+  | { name: 'about'; fromImport?: boolean }
   | { name: 'import' }
   /** Scope form. `returnStep` is set when editing scope mid-assessment. */
   | { name: 'scope'; returnStep?: number }
@@ -52,6 +54,8 @@ function App() {
   const [scope, setScope] = useState<AssessmentScope>(EMPTY_SCOPE);
   // The imported FAR review behind the current answers, if any.
   const [far, setFar] = useState<FarImport | null>(null);
+  // Files chosen on the import screen. In memory only, and dropped once the user moves on from the import.
+  const [farFiles, setFarFiles] = useState<FarFiles>(NO_FAR_FILES);
   // Evidence notes of an opened assessment, kept if its answers are reviewed and saved again.
   const [savedEvidence, setSavedEvidence] = useState<AssessmentEvidence | undefined>(undefined);
   const { session } = useAuth();
@@ -60,6 +64,7 @@ function App() {
 
   function goTo(next: View) {
     requestId.current++;
+    if (next.name !== 'import' && next.name !== 'about' && next.name !== 'scope') setFarFiles(NO_FAR_FILES);
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -68,6 +73,7 @@ function App() {
     setAnswers({});
     setScope(EMPTY_SCOPE);
     setFar(null);
+    setFarFiles(NO_FAR_FILES);
     setSavedEvidence(undefined);
     goTo({ name: 'scope' });
   }
@@ -152,8 +158,24 @@ function App() {
             onGuide={() => goTo({ name: 'about' })}
             onOpen={open}
           />}
-        {view.name === 'import' && <FarImportScreen onBack={() => goTo({ name: 'welcome' })} onContinue={startFromFar} />}
-        {view.name === 'about' && <AboutScreen onStart={start} onImport={() => goTo({ name: 'import' })} onBack={() => goTo({ name: 'welcome' })} />}
+        {view.name === 'import' && (
+          <FarImportScreen
+            files={farFiles}
+            onFilesChange={setFarFiles}
+            onBack={() => goTo({ name: 'welcome' })}
+            onGuide={() => goTo({ name: 'about', fromImport: true })}
+            onSelfReport={start}
+            onContinue={startFromFar}
+          />
+        )}
+        {view.name === 'about' && (
+          <AboutScreen
+            initialSection={view.fromImport ? 'run-far' : undefined}
+            onStart={start}
+            onImport={() => goTo({ name: 'import' })}
+            onBack={() => goTo({ name: view.fromImport ? 'import' : 'welcome' })}
+          />
+        )}
         {view.name === 'scope' && (
           <ScopeScreen
             initial={scope}

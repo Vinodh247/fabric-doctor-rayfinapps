@@ -41,6 +41,8 @@ export function buildShareSummary(
     lines.push(
       `Evidence: FAR review${reviewed}; ${fromEvidence} answers from evidence${overridden ? `, ${overridden} overridden` : ''}, the rest self-reported`,
     );
+  } else {
+    lines.push('Evidence: self-reported answers, no FAR review');
   }
   lines.push(`Completed ${completedAt.toISOString().slice(0, 10)}`);
   lines.push('');

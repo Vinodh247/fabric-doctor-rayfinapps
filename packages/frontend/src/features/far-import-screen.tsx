@@ -8,10 +8,12 @@ import {
   type FarReview,
   type FarScopeReport,
 } from '@rayfin-app/shared';
-import { ArrowLeft, ArrowRight, CircleAlert, FileJson, PauseCircle, ScanSearch, ShieldCheck } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, ClipboardCopy, FileJson, PauseCircle, RotateCcw, ScanSearch, ShieldCheck } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type ChangeEvent, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { NO_FAR_FILES, type FarFiles, type Loaded } from '@/lib/far-files';
+import { farRerunText } from '@/lib/far-rerun-text';
 import { cn } from '@/lib/utils';
 
 export interface FarImport {
@@ -20,11 +22,15 @@ export interface FarImport {
 }
 
 interface FarImportScreenProps {
+  files: FarFiles;
+  onFilesChange: (update: (current: FarFiles) => FarFiles) => void;
   onBack: () => void;
+  /** Opens the guide at the steps for running FAR. */
+  onGuide: () => void;
+  /** Starts the questionnaire without FAR evidence. */
+  onSelfReport: () => void;
   onContinue: (imported: FarImport) => void;
 }
-
-type Loaded = { status: 'empty' } | { status: 'ready'; fileName: string; value: unknown } | { status: 'error'; message: string };
 
 async function readJson(file: File): Promise<unknown> {
   try {
@@ -41,9 +47,9 @@ function formatDate(iso: string): string {
     : date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
-  const [findings, setFindings] = useState<Loaded>({ status: 'empty' });
-  const [inventory, setInventory] = useState<Loaded>({ status: 'empty' });
+export function FarImportScreen({ files, onFilesChange, onBack, onGuide, onSelfReport, onContinue }: FarImportScreenProps) {
+  const { findings, inventory } = files;
+  const findingsInput = useRef<HTMLInputElement>(null);
 
   const result = useMemo<FarReadResult | null>(
     () => (findings.status === 'ready' ? readFarReview(findings.value, inventory.status === 'ready' ? inventory.value : undefined) : null),
@@ -54,7 +60,8 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
     [result],
   );
 
-  async function load(event: ChangeEvent<HTMLInputElement>, set: (loaded: Loaded) => void) {
+  async function load(event: ChangeEvent<HTMLInputElement>, key: keyof FarFiles) {
+    const set = (loaded: Loaded) => onFilesChange((current) => ({ ...current, [key]: loaded }));
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -95,13 +102,14 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
           fileHint="findings.json from the FAR output folder"
           required
           loaded={findings}
-          onChange={(e) => void load(e, setFindings)}
+          inputRef={findingsInput}
+          onChange={(e) => void load(e, 'findings')}
         />
         <FilePicker
           label="Workspace inventory"
           fileHint="raw/workspace_inventory.json. Adds item counts, whether groups are used, and why any workspace was skipped. Names and emails are counted, never kept."
           loaded={inventory}
-          onChange={(e) => void load(e, setInventory)}
+          onChange={(e) => void load(e, 'inventory')}
         />
       </div>
 
@@ -119,6 +127,18 @@ export function FarImportScreen({ onBack, onContinue }: FarImportScreenProps) {
             {result.error.code !== 'invalid' && <EmptyReviewHelp scope={result.scope} noWorkspaces={result.error.code === 'no-workspaces'} />}
           </div>
         </div>
+      )}
+
+      {result?.error && result.error.code !== 'invalid' && (
+        <NextSteps
+          text={farRerunText(result.error.message, result.scope)}
+          onImportNew={() => {
+            onFilesChange(() => NO_FAR_FILES);
+            findingsInput.current?.click();
+          }}
+          onGuide={onGuide}
+          onSelfReport={onSelfReport}
+        />
       )}
 
       {preview && <ImportSummary imported={preview} scope={result?.scope} />}
@@ -144,7 +164,6 @@ function EmptyReviewHelp({ scope, noWorkspaces }: { scope?: FarScopeReport; noWo
     return (
       <>
         <ScopeIssues scope={scope} />
-        <p className="text-muted-foreground">Then rerun FAR&apos;s collect and analyze steps, and import the new files.</p>
       </>
     );
   }
@@ -166,21 +185,104 @@ function EmptyReviewHelp({ scope, noWorkspaces }: { scope?: FarScopeReport; noWo
   );
 }
 
+/** What to do about a review that cannot be imported. FAR runs outside this app, so it can only be rerun there. */
+function NextSteps({
+  text,
+  onImportNew,
+  onGuide,
+  onSelfReport,
+}: {
+  text: string;
+  onImportNew: () => void;
+  onGuide: () => void;
+  onSelfReport: () => void;
+}) {
+  const [copy, setCopy] = useState<{ text: string; state: 'copied' | 'manual' } | null>(null);
+  // Adding a file changes the steps, so an earlier copy no longer counts.
+  const state = copy?.text === text ? copy.state : 'idle';
+
+  async function copySteps() {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      setCopy({ text, state: 'copied' });
+    } catch {
+      // Clipboard access can be blocked inside embedded hosts; let the user copy by hand.
+      setCopy({ text, state: 'manual' });
+    }
+  }
+
+  return (
+    <section aria-labelledby="far-next-steps" className="flex flex-col gap-400 rounded-2xl border border-border bg-card p-500 shadow-xs">
+      <div className="flex flex-col gap-100">
+        <h2 id="far-next-steps" className="text-500 leading-500 font-semibold">
+          What to do next
+        </h2>
+        <p className="text-300 leading-300 text-muted-foreground">
+          Fabric Doctor can&apos;t rerun FAR for you. Fix the problem above, run FAR again on your computer or in Fabric, then import
+          the new files.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-300">
+        <Button onClick={() => void copySteps()}>
+          {state === 'copied' ? <Check /> : <ClipboardCopy />}
+          {state === 'copied' ? 'Steps copied' : 'Copy steps for rerunning FAR'}
+        </Button>
+        <Button variant="secondary" onClick={onImportNew}>
+          <RotateCcw />
+          Import new files
+        </Button>
+        <Button variant="secondary" onClick={onGuide}>
+          <BookOpen />
+          Open the FAR guide
+        </Button>
+        <span className="sr-only" role="status">
+          {state === 'copied' ? 'Steps copied to clipboard' : ''}
+        </span>
+      </div>
+      {state === 'manual' && (
+        <div className="flex flex-col gap-200">
+          <p className="text-300 leading-300">Copying isn&apos;t available here. Select the steps below and copy them.</p>
+          <textarea
+            readOnly
+            value={text}
+            onFocus={(event) => event.currentTarget.select()}
+            aria-label="Steps for rerunning FAR"
+            rows={10}
+            className="w-full rounded-lg border border-input bg-background p-300 font-monospace text-200 leading-200"
+          />
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-300 border-t border-border pt-400">
+        <p className="min-w-0 flex-1 basis-80 text-300 leading-300 text-muted-foreground">
+          Can&apos;t rerun FAR now? You can answer the questions yourself. The result will be self-reported, with no FAR evidence.
+        </p>
+        <Button variant="secondary" onClick={onSelfReport}>
+          Answer without FAR
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function FilePicker({
   label,
   fileHint,
   required,
   loaded,
+  inputRef,
   onChange,
 }: {
   label: string;
   fileHint: string;
   required?: boolean;
   loaded: Loaded;
+  inputRef?: RefObject<HTMLInputElement | null>;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
+  const ownInput = useRef<HTMLInputElement>(null);
+  const input = inputRef ?? ownInput;
   return (
     <div className={cn('flex flex-col gap-300 rounded-2xl border bg-card p-500 shadow-xs', loaded.status === 'ready' ? 'border-primary' : 'border-border')}>
       <div className="flex flex-col gap-100">

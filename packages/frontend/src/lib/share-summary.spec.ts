@@ -22,7 +22,7 @@ describe('buildShareSummary', () => {
       assessedBy: 'ada@contoso.com',
     });
     expect(text).toContain(
-      'Organisation: Contoso Retail\nTenant: contoso.onmicrosoft.com\nWorkspaces: All workspaces\nCapacity: F64\nEnvironment: Mixed\nAssessed by: ada@contoso.com\nCompleted 2026-11-15',
+      'Organisation: Contoso Retail\nTenant: contoso.onmicrosoft.com\nWorkspaces: All workspaces\nCapacity: F64\nEnvironment: Mixed\nAssessed by: ada@contoso.com\nEvidence: self-reported answers, no FAR review\nCompleted 2026-11-15',
     );
   });
 
